@@ -627,7 +627,11 @@ let W=0,H=0,dpr=1,SZ=0,OX=0,OY=0;
 function fit(){
   const r=cv.getBoundingClientRect();dpr=window.devicePixelRatio||1;W=r.width;H=r.height;
   cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
-  SZ=Math.min(W,H)*.96;OX=(W-SZ)/2;OY=(H-SZ)/2;
+  // 낱말을 한 줄에 최대 4칸씩 놓고, 지금 쓸 칸만 크게 안내 (12.9인치 기준 칸 하나가 약 6~7cm)
+  const L=Math.max(1,S.syls?S.syls.length:1),per=L<=4?L:(L<=6?Math.ceil(L/2):4),rows=Math.ceil(L/per);
+  const pitch=Math.min(W/per,H/rows,430);SZ=pitch*.96;S.pitch=pitch;S.cells=[];
+  for(let i=0;i<L;i++){const r=Math.floor(i/per),cnt=Math.min(per,L-r*per);S.cells.push({x:(W-cnt*pitch)/2+(i-r*per)*pitch,y:(H-rows*pitch)/2+r*pitch})}
+  const c=S.cells[Math.min(S.idx||0,L-1)];OX=c.x+(pitch-SZ)/2;OY=c.y+(pitch-SZ)/2;
 }
 new ResizeObserver(()=>{if(S.screen==='write'){fit();if(S.strokes&&S.syls)prepare()}}).observe($('#stage'));
 const px=([x,y])=>[OX+(7+x*.86)/100*SZ,OY+(7+y*.86)/100*SZ];
@@ -818,7 +822,7 @@ function startWrite(word,solo=false){
   go('write');fit();loadSyl();
 }
 function renderProg(){
-  let k=0;$('#prog').innerHTML=[...S.word].map(c=>{if(c===' ')return'<i style="width:.6em"></i>';const i=k++;return `<span class="${i<S.idx?'ok':i===S.idx?'cur':''}">${c}</span>`}).join('');
+  let k=0;$('#prog').innerHTML=[...S.word].map(c=>{if(c===' ')return'<i style="width:.6em"></i>';const i=k++;return `<span class="${S.doneSyl&&S.doneSyl[i]?'ok':i===S.idx?'cur':''}">${c}</span>`}).join('');
   fitSize($('#prog'),[...S.word].length,36);
 }
 function loadSyl(){
@@ -873,6 +877,8 @@ cv.addEventListener('pointerdown',e=>{
   if(S.screen!=='write'||S.si>=S.strokes.length)return;
   if(e.pointerType==='pen')penSeen=true;
   if(e.pointerType==='touch'&&penSeen)return;
+  if(S.cells&&S.cells.length>1&&!S.ink){const [px,py]=pos(e),j=S.cells.findIndex(c=>px>=c.x&&px<c.x+S.pitch&&py>=c.y&&py<c.y+S.pitch);
+    if(j>=0&&j!==S.idx){e.preventDefault();S.idx=j;loadSyl();return}}
   e.preventDefault();pid=e.pointerId;cv.setPointerCapture(pid);S.ink=[pos(e)];
 });
 cv.addEventListener('pointermove',e=>{
@@ -901,11 +907,13 @@ function pop(emoji){const p=$('#praise');p.textContent=emoji;p.classList.remove(
 function sylFinished(){
   const ch=S.syls[S.idx];
   pop('🌟');say(pick(['우와, 잘했어요!','멋져요!','참 잘했어요!','와, 잘 썼다!']));
+  S.doneSyl[S.idx]=true;
   setTimeout(()=>{
-    S.idx++;
-    if(S.idx<S.syls.length){loadSyl()}
+    const L=S.syls.length;let nx=-1;
+    for(let k=1;k<=L;k++){const j=(S.idx+k)%L;if(!S.doneSyl[j]){nx=j;break}}
+    if(nx>=0){S.idx=nx;loadSyl()}
     else{
-      renderProg();stars++;localStorage.setItem('stars',stars);$('#stars').textContent=stars;
+      S.idx=L;renderProg();stars++;localStorage.setItem('stars',stars);$('#stars').textContent=stars;
       $('#dWord').textContent=S.word;fitSize($('#dWord'),[...S.word].length,240);go('done');pop('🎉');
       say([S.word,'정말 잘 썼어요!']);
     }
@@ -932,10 +940,17 @@ function frame(now){
   requestAnimationFrame(frame);
   if(S.screen!=='write'||!W)return;
   ctx.clearRect(0,0,W,H);
-  // 칸 안내선
-  ctx.save();ctx.strokeStyle='#e9dcc0';ctx.lineWidth=2;ctx.setLineDash([10,10]);
-  ctx.strokeRect(OX+SZ*.03,OY+SZ*.03,SZ*.94,SZ*.94);
-  ctx.beginPath();ctx.moveTo(OX+SZ*.5,OY+SZ*.03);ctx.lineTo(OX+SZ*.5,OY+SZ*.97);ctx.moveTo(OX+SZ*.03,OY+SZ*.5);ctx.lineTo(OX+SZ*.97,OY+SZ*.5);ctx.stroke();ctx.restore();
+  // 칸 안내선 + 다른 칸의 글자 (쓴 칸은 진하게, 아직 안 쓴 칸은 연하게)
+  S.cells.forEach((c,i)=>{
+    const ox=c.x+(S.pitch-SZ)/2,oy=c.y+(S.pitch-SZ)/2,cur=i===S.idx;
+    ctx.save();
+    if(cur&&S.cells.length>1){ctx.fillStyle='rgba(255,236,200,.55)';ctx.beginPath();ctx.roundRect(c.x+2,c.y+2,S.pitch-4,S.pitch-4,SZ*.05);ctx.fill()}
+    ctx.strokeStyle=cur?'#e9dcc0':'#f0e6cf';ctx.lineWidth=2;ctx.setLineDash([10,10]);
+    ctx.strokeRect(ox+SZ*.03,oy+SZ*.03,SZ*.94,SZ*.94);
+    ctx.beginPath();ctx.moveTo(ox+SZ*.5,oy+SZ*.03);ctx.lineTo(ox+SZ*.5,oy+SZ*.97);ctx.moveTo(ox+SZ*.03,oy+SZ*.5);ctx.lineTo(ox+SZ*.97,oy+SZ*.5);ctx.stroke();
+    if(!cur){ctx.setLineDash([]);ctx.font=`500 ${SZ*.8}px ${FONT}`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=S.doneSyl[i]?'#2b2b3a':'#e9e3d7';ctx.fillText(S.syls[i],ox+SZ/2,oy+SZ/2)}
+    ctx.restore();
+  });
   ctx.lineCap='round';ctx.lineJoin='round';
   const n=S.strokes.length,stem=SZ*.05;
   const showGuide=!S.solo||S.fails>=2;
