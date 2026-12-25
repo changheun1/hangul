@@ -1120,7 +1120,7 @@ const gc=$('#gc'),gx=gc.getContext('2d');let GW=0,GH=0;
 function gfit(){const r=gc.getBoundingClientRect(),d=window.devicePixelRatio||1;GW=r.width;GH=r.height;gc.width=Math.round(GW*d);gc.height=Math.round(GH*d);gx.setTransform(d,0,0,d,0,0)}
 function gameStart(){
   gfit();
-  Object.assign(GM,{dirs:[],xs:[0],p:0,f:1,hearts:3,score:0,tl:1,anim:null,over:false,shake:0,flash:0,cx:0,cy:0,mood:0,moodT:0,last:performance.now(),sp:0});
+  Object.assign(GM,{dirs:[],xs:[0],p:0,f:1,score:0,fall:null,tl:1,anim:null,over:false,shake:0,flash:0,cx:0,cy:0,mood:0,moodT:0,last:performance.now(),sp:0});
   gfill();$('#gOver').classList.remove('on');gbtn();
 }
 function gfill(){while(GM.dirs.length<GM.p+30){const n=GM.dirs.length,prev=GM.dirs[n-1],run=(()=>{let r=0;for(let i=n-1;i>=0&&GM.dirs[i]===prev;i--)r++;return r})();
@@ -1134,9 +1134,8 @@ function gpress(turn){
     chime(true);gfill();gbtn();
   }else gmiss();
 }
-function gmiss(){
-  GM.hearts--;GM.flash=1;GM.shake=1;GM.mood=2;GM.moodT=performance.now()+700;GM.tl=1;chime(false);
-  if(GM.hearts<=0)gend();
+function gmiss(){   // 틀리거나 시간이 다 되면 캐릭터가 떨어지고 게임이 끝남
+  if(GM.over)return;GM.flash=1;GM.shake=1;GM.fall={t0:performance.now(),d:GM.f};chime(false);gend();
 }
 function gend(){
   GM.over=true;const earn=Math.min(5,Math.floor(GM.score/8)),best=Math.max(GM.score,+localStorage.getItem('gbest')||0);
@@ -1145,7 +1144,7 @@ function gend(){
   $('#gScore').textContent=`${GM.score}계단!`;
   $('#gEarn').textContent=earn?`⭐ ${earn}개 얻었어요`:'8계단마다 ⭐ 하나!';
   $('#gBest').textContent=`내 최고 기록 ${best}계단`;
-  chickInfo('o');gbtn();setTimeout(()=>$('#gOver').classList.add('on'),600);
+  chickInfo('o');gbtn();setTimeout(()=>$('#gOver').classList.add('on'),1100);
 }
 $('#gClimb').addEventListener('pointerdown',e=>{e.preventDefault();gpress(false)});
 $('#gTurn').addEventListener('pointerdown',e=>{e.preventDefault();gpress(true)});
@@ -1182,7 +1181,8 @@ function gdraw(now){
   }
   // 병아리
   const s=ux*.5,xx=W/2+(px-GM.cx)*ux,yy=Y(pi)-uy*.35-jump-s*.98+uy*.0;
-  drawChar(c,xx,yy,s,stageOf(stars),now,GM.f,GM.over&&GM.hearts<=0?2:GM.mood);
+  if(GM.fall){const e=(now-GM.fall.t0)/1000,fx=xx+GM.fall.d*e*ux*1.2,fy=yy+e*e*H*1.6;c.save();c.translate(fx,fy);c.rotate(e*5*GM.fall.d);c.translate(-fx,-fy);drawChar(c,fx,fy,s,stageOf(stars),now,GM.f,2);c.restore()}
+  else drawChar(c,xx,yy,s,stageOf(stars),now,GM.f,GM.mood);
   c.restore();
   if(GM.flash>0){c.fillStyle=`rgba(255,80,100,${GM.flash*.28})`;c.fillRect(0,0,W,H)}
   // HUD
@@ -1190,7 +1190,6 @@ function gdraw(now){
   const bw=Math.min(W*.4,360),by=Math.max(60,H*.09)+Math.min(70,H*.08)*.75;
   c.fillStyle='rgba(255,255,255,.7)';c.beginPath();c.roundRect(W/2-bw/2,by,bw,14,7);c.fill();
   c.fillStyle=GM.tl<.3?'#ff5e7e':'#ffb347';c.beginPath();c.roundRect(W/2-bw/2,by,Math.max(14,bw*GM.tl),14,7);c.fill();
-  for(let i=0;i<3;i++)heart(c,W-40-i*40,Math.max(40,H*.06)+4,13,i<GM.hearts);
 }
 function gfx(now){
   requestAnimationFrame(gfx);
