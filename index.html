@@ -906,8 +906,10 @@ function strokeDone(ink){
 function pop(emoji){const p=$('#praise');p.textContent=emoji;p.classList.remove('show');void p.offsetWidth;p.classList.add('show')}
 function sylFinished(){
   const ch=S.syls[S.idx];
-  pop('🌟');say(pick(['우와, 잘했어요!','멋져요!','참 잘했어요!','와, 잘 썼다!']));
   S.doneSyl[S.idx]=true;
+  const last=S.syls.every((_,i)=>S.doneSyl[i]);
+  pop(last?'🎉':'🌟');
+  if(last)say('참 잘했어요!');          // 칭찬 말은 마지막 글자에서만 한 번 (완료 화면에서는 말하지 않음)
   setTimeout(()=>{
     const L=S.syls.length;let nx=-1;
     for(let k=1;k<=L;k++){const j=(S.idx+k)%L;if(!S.doneSyl[j]){nx=j;break}}
@@ -915,11 +917,10 @@ function sylFinished(){
     else{
       S.idx=L;renderProg();stars++;localStorage.setItem('stars',stars);$('#stars').textContent=stars;
       $('#dWord').textContent=S.word;fitSize($('#dWord'),[...S.word].length,240);go('done');pop('🎉');
-      say([S.word,'정말 잘 썼어요!']);
     }
-  },1300);
+  },last?2200:900);
 }
-$('#againBtn').onclick=()=>startWrite(S.word,false);
+$('#againBtn').onclick=()=>{stopSay();startWrite(S.word,false)};
 $('#soloBtn').onclick=()=>startWrite(S.word,true);
 $('#newBtn').onclick=()=>homeReset();
 
