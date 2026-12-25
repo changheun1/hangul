@@ -72,6 +72,9 @@ h1{font-size:clamp(28px,5vw,52px);margin:0 0 28px;text-align:center}
 #mic.warming{opacity:.8}
 #mic.warming::after{display:none}
 #mic.warming .fill{filter:saturate(.7)}
+#mic.locked:not(.listening):not(.processing):not(.warming){filter:grayscale(.75) opacity(.5);transition:filter .25s}
+#mic.nope{animation:nope .35s}
+@keyframes nope{20%{transform:translateX(-7px)}40%{transform:translateX(7px)}60%{transform:translateX(-5px)}80%{transform:translateX(4px)}}
 /* 처리 중: 소리 듣기를 마치고 글자를 정리하는 모습 (물결 대신 빙글빙글 도는 고리) */
 #mic.processing{transform:scale(.93);box-shadow:0 12px 28px rgba(255,94,126,.25);transition:transform .3s,box-shadow .3s}
 #mic.processing .flow{animation-duration:9s}
@@ -128,6 +131,16 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #home .photo::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,246,230,.82),rgba(255,246,230,.45) 55%,rgba(255,246,230,.8))}
 #home.hasphoto .photo{display:block}#home.hasphoto #deco{display:none}
 #home h1,#home #live,#home #status{text-shadow:0 2px 12px rgba(255,255,255,.8)}
+/* 낱말 카드 (오른쪽 → 왼쪽으로 흐름) */
+#cards{width:100vw;margin-top:22px;margin-bottom:46px;overflow:hidden;padding:8px 0 22px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent);mask-image:linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent)}
+#track{display:flex;gap:16px;width:max-content;animation:flow var(--dur,200s) linear infinite;will-change:transform}
+#cards.hold #track{animation-play-state:paused}
+@keyframes flow{to{transform:translateX(-50%)}}
+.wcard{flex:none;width:132px;border:0;border-radius:24px;background:#fff;box-shadow:0 5px 0 rgba(0,0,0,.08),0 10px 22px rgba(120,80,40,.12);padding:12px 8px 10px;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;font:inherit;-webkit-tap-highlight-color:transparent;transition:transform .15s}
+.wcard:active{transform:scale(.94)}
+.wcard .em{font-size:70px;line-height:1.1;filter:drop-shadow(0 3px 3px rgba(0,0,0,.12))}
+.wcard .wd{font-size:24px;font-weight:800;color:var(--ink);letter-spacing:.02em}
+@media (prefers-reduced-motion:reduce){#track{animation:none}#cards{overflow-x:auto}}
 </style>
 </head>
 <body>
@@ -175,7 +188,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
   <div id="live" aria-live="polite"></div>
   <div id="status">마이크를 누르고 말해봐!</div>
   <div id="dbg"></div>
-  <div class="chips" id="chips"></div>
+  <div id="cards" aria-label="낱말 카드"><div class="track" id="track"></div></div>
   <button class="small" id="typeBtn">⌨️ 글자 직접 입력</button>
 </section>
 
@@ -305,7 +318,7 @@ function buildStrokes(ch){
 /* ================= 비슷한 소리 후보 / 단어장 ================= */
 const CONF_I=[['ㄱ','ㅋ','ㄲ'],['ㄷ','ㅌ','ㄸ'],['ㅂ','ㅍ','ㅃ'],['ㅅ','ㅆ'],['ㅈ','ㅊ','ㅉ'],['ㄴ','ㄹ']];
 const CONF_V=[['ㅐ','ㅔ'],['ㅗ','ㅓ'],['ㅜ','ㅡ'],['ㅏ','ㅓ'],['ㅑ','ㅕ'],['ㅛ','ㅠ'],['ㅏ','ㅑ']];
-const DICT=new Set(`엄마 아빠 할머니 할아버지 사과 바나나 포도 딸기 수박 귤 감 배 나비 나무 바다 하늘 구름 별 달 해 비 눈 꽃 강아지 고양이 토끼 코끼리 사자 호랑이 기린 원숭이 곰 새 물고기 개구리 오리 닭 소 말 돼지 가방 모자 신발 양말 바지 우유 빵 밥 김치 물 공 인형 자동차 비행기 기차 버스 책 연필 가위 의자 책상 학교 유치원 친구 선생님 사랑 아기 얼굴 손 발 코 입 귀 머리 다리 이름 우리 나 너 지우개 장난감 로봇 공룡 아이스크림 과자 사탕 초콜릿 주스 치킨 피자 라면 계란 두부 오이 당근 토마토 감자 고구마 옥수수 수영 놀이터 미끄럼틀 그네 시소 피아노 노래 춤 그림 색깔 빨강 파랑 노랑 하양 검정 초록`.split(/\s+/));
+const DICT=new Set(`엄마 아빠 할머니 할아버지 사과 바나나 포도 딸기 수박 귤 감 배 나비 나무 바다 하늘 구름 별 달 해 비 눈 꽃 강아지 고양이 토끼 코끼리 사자 호랑이 기린 원숭이 곰 새 물고기 개구리 오리 닭 소 말 돼지 가방 모자 신발 양말 바지 우유 빵 밥 김치 물 공 인형 자동차 비행기 기차 버스 책 연필 가위 의자 책상 학교 유치원 친구 선생님 사랑 아기 얼굴 손 발 코 입 귀 머리 다리 이름 우리 나 너 지우개 장난감 로봇 공룡 아이스크림 과자 사탕 초콜릿 주스 치킨 피자 라면 계란 두부 오이 당근 토마토 감자 고구마 옥수수 수영 놀이터 미끄럼틀 그네 시소 피아노 노래 춤 그림 색깔 빨강 파랑 노랑 하양 검정 초록 고래 시계 우산 풍선 병아리 펭귄 거북이 자전거 햄버거 달걀 케이크 무지개 눈사람 해바라기 소방차 구급차 헬리콥터 우주선 문어 악어 낙타 다람쥐 망원경 돋보기 선인장 튤립 기타`.split(/\s+/));
 function variants(s){
   const out=[],add=v=>{if(v&&v!==s&&!out.includes(v))out.push(v)};
   const chars=[...s];
@@ -343,11 +356,25 @@ function playClip(url,tk){
     AUD.src=BLOB.get(url)||url;AUD.play().catch(()=>res(false));
   });
 }
-function stopSay(){sayTk++;try{AUD.pause()}catch(e){}if('speechSynthesis' in window)speechSynthesis.cancel()}
+/* ---- 인터락: 시스템이 말하는 동안(그리고 마이크가 닫힌 직후)에는 마이크를 못 누르게 잠금 ---- */
+let SPEAKING=false,lockUntil=0,lockTimer=null;
+const micLocked=()=>SPEAKING||Date.now()<lockUntil;
+function syncLock(){
+  const m=$('#mic');if(!m)return;const l=micLocked();m.classList.toggle('locked',l);
+  clearTimeout(lockTimer);if(!SPEAKING&&l)lockTimer=setTimeout(syncLock,lockUntil-Date.now()+30);
+}
+function lockFor(ms){lockUntil=Math.max(lockUntil,Date.now()+ms);syncLock()}
+function stopSay(){sayTk++;SPEAKING=false;lockFor(700);try{AUD.pause()}catch(e){}if('speechSynthesis' in window)speechSynthesis.cancel()}
 const BLOB=new Map();   // 음성 파일을 메모리에 미리 받아 두면 재생이 바로 시작됨
 async function cacheClip(u){if(!u||BLOB.has(u))return;BLOB.set(u,null);try{const b=await (await fetch(u)).blob();BLOB.set(u,URL.createObjectURL(b))}catch(e){BLOB.delete(u)}}
 function prefetch(files){files.forEach(cacheClip)}
 async function say(t,rate=.95){
+  const p=say0(t,rate),my=sayTk;           // say0이 sayTk를 올린 직후의 값이 이번 말하기의 번호
+  SPEAKING=true;syncLock();
+  await Promise.race([p,new Promise(r=>setTimeout(r,20000))]);   // 혹시 끝 신호가 안 와도 20초 뒤엔 풀림
+  if(my===sayTk){SPEAKING=false;lockFor(700)}   // 끝난 뒤에도 잠깐 더 잠금(아이패드가 소리를 정리할 시간)
+}
+async function say0(t,rate=.95){
   const parts=Array.isArray(t)?t:[t],tk=++sayTk;
   try{AUD.pause()}catch(e){}
   if('speechSynthesis' in window)speechSynthesis.cancel();
@@ -393,7 +420,7 @@ function getSRI(){
 }
 function discardSRI(){const o=SRI;SRI=null;running=false;pendingStart=null;if(o){try{o.onstart=o.onaudiostart=o.onsoundstart=o.onspeechstart=o.onspeechend=o.onsoundend=o.onresult=o.onerror=o.onend=null;o.abort()}catch(e){}}}
 function micIdle(){return new Promise(res=>{const t0=Date.now();(function chk(){if(!running||Date.now()-t0>1800)setTimeout(res,350);else setTimeout(chk,40)})()})}   // 마이크가 완전히 닫힐 때까지 기다림 (열려 있으면 아이패드가 다른 소리를 작게 줄임)
-function stopRec(){lastRelease=Date.now();cur=null;pendingStart=null;if(SRI&&running){try{SRI.stop()}catch(e){}}}
+function stopRec(){lastRelease=Date.now();lockFor(500);cur=null;pendingStart=null;if(SRI&&running){try{SRI.stop()}catch(e){}}}
 let recFinish=null;
 function startRec(cb,onVoice,onInterim,opts={}){
   stopRec();recFinish=null;
@@ -453,8 +480,19 @@ function showLive(t){const el=$('#live');el.textContent=t;el.classList.add('on')
 function clearLive(){const el=$('#live');el.textContent='';el.classList.remove('on')}
 function homeReset(msg='마이크를 누르고 말해봐!'){clearLive();stopRec();stopSay();S.tk++;go('home');$('#mic').classList.remove('listening','hearing','processing');setStatus(msg)}
 document.querySelectorAll('[data-home]').forEach(b=>b.onclick=()=>homeReset());
-$('#chips').innerHTML=['엄마','아빠','사과','나비','바나나','강아지'].map(w=>`<button class="chip">${w}</button>`).join('');
-$('#chips').onclick=e=>{if(e.target.classList.contains('chip'))startWrite(e.target.textContent)};
+/* ---- 낱말 카드: 그림을 눌러 그 낱말 쓰기 연습 ---- */
+const CARDS=[["나비", "🦋", 1], ["사과", "🍎", 1], ["포도", "🍇", 1], ["딸기", "🍓", 1], ["수박", "🍉", 1], ["바나나", "🍌", 1], ["토끼", "🐰", 1], ["오리", "🦆", 1], ["고래", "🐋", 1], ["나무", "🌳", 1], ["구름", "☁️", 1], ["모자", "🧢", 1], ["가방", "🎒", 1], ["시계", "⏰", 1], ["우산", "☂️", 1], ["양말", "🧦", 1], ["의자", "🪑", 1], ["인형", "🧸", 1], ["풍선", "🎈", 1], ["강아지", "🐶", 1], ["고양이", "🐱", 1], ["코끼리", "🐘", 1], ["기린", "🦒", 1], ["사자", "🦁", 1], ["꽃", "🌸", 1], ["별", "⭐", 1], ["달", "🌙", 1], ["해", "☀️", 1], ["병아리", "🐥", 1], ["호랑이", "🐯", 2], ["원숭이", "🐵", 2], ["펭귄", "🐧", 2], ["거북이", "🐢", 2], ["개구리", "🐸", 2], ["물고기", "🐟", 2], ["자동차", "🚗", 2], ["비행기", "✈️", 2], ["기차", "🚆", 2], ["버스", "🚌", 2], ["자전거", "🚲", 2], ["아이스크림", "🍦", 2], ["햄버거", "🍔", 2], ["달걀", "🥚", 2], ["당근", "🥕", 2], ["옥수수", "🌽", 2], ["케이크", "🎂", 2], ["피자", "🍕", 2], ["무지개", "🌈", 2], ["눈사람", "⛄", 2], ["해바라기", "🌻", 2], ["소방차", "🚒", 3], ["구급차", "🚑", 3], ["헬리콥터", "🚁", 3], ["우주선", "🚀", 3], ["문어", "🐙", 3], ["악어", "🐊", 3], ["공룡", "🦕", 3], ["낙타", "🐫", 3], ["다람쥐", "🐿️", 3], ["로봇", "🤖", 3], ["망원경", "🔭", 3], ["돋보기", "🔍", 3], ["선인장", "🌵", 3], ["튤립", "🌷", 3], ["피아노", "🎹", 3], ["기타", "🎸", 3]];
+(function(){
+  const arr=CARDS.map(([w,e,l])=>({w,e,l}));
+  for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]}   // 매번 다른 순서
+  const html=arr.map(c=>`<button class="wcard" data-w="${c.w}"><span class="em">${c.e}</span><span class="wd">${c.w}</span></button>`).join('');
+  $('#track').innerHTML=html+html;                  // 이어붙여서 끊김 없이 반복
+  $('#track').style.setProperty('--dur',(arr.length*148/45)+'s');   // 초당 약 45px
+  const box=$('#cards');
+  box.addEventListener('pointerdown',()=>box.classList.add('hold'));
+  ['pointerup','pointercancel','pointerleave'].forEach(t=>box.addEventListener(t,()=>box.classList.remove('hold')));
+  box.addEventListener('click',e=>{const b=e.target.closest('.wcard');if(!b||S.screen!=='home')return;unlockAudio();stopRec();stopSay();startWrite(b.dataset.w)});
+})();
 
 /* 마이크 버튼: 누르는 순간 진동 + 물결 */
 $('#mic').addEventListener('pointerdown',e=>{
@@ -482,6 +520,9 @@ function micStart(attempt,keep){
 }
 $('#mic').onclick=()=>{
   if(S.screen!=='home'||$('#mic').classList.contains('processing'))return;
+  if(!$('#mic').classList.contains('listening')&&micLocked()){      // 인터락: 말하는 중엔 무시
+    const m=$('#mic');m.classList.remove('nope');void m.offsetWidth;m.classList.add('nope');
+    if(SPEAKING)setStatus('잠깐! 말이 끝나면 눌러주세요');return}
   if($('#mic').classList.contains('listening')){          // 듣는 중에 한 번 더 누르면 "여기까지"로 마무리 → 바로 확인 단계로
     return}
   unlockAudio();
