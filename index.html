@@ -318,7 +318,7 @@ function buildStrokes(ch){
 /* ================= 비슷한 소리 후보 / 단어장 ================= */
 const CONF_I=[['ㄱ','ㅋ','ㄲ'],['ㄷ','ㅌ','ㄸ'],['ㅂ','ㅍ','ㅃ'],['ㅅ','ㅆ'],['ㅈ','ㅊ','ㅉ'],['ㄴ','ㄹ']];
 const CONF_V=[['ㅐ','ㅔ'],['ㅗ','ㅓ'],['ㅜ','ㅡ'],['ㅏ','ㅓ'],['ㅑ','ㅕ'],['ㅛ','ㅠ'],['ㅏ','ㅑ']];
-const DICT=new Set(`엄마 아빠 할머니 할아버지 사과 바나나 포도 딸기 수박 귤 감 배 나비 나무 바다 하늘 구름 별 달 해 비 눈 꽃 강아지 고양이 토끼 코끼리 사자 호랑이 기린 원숭이 곰 새 물고기 개구리 오리 닭 소 말 돼지 가방 모자 신발 양말 바지 우유 빵 밥 김치 물 공 인형 자동차 비행기 기차 버스 책 연필 가위 의자 책상 학교 유치원 친구 선생님 사랑 아기 얼굴 손 발 코 입 귀 머리 다리 이름 우리 나 너 지우개 장난감 로봇 공룡 아이스크림 과자 사탕 초콜릿 주스 치킨 피자 라면 계란 두부 오이 당근 토마토 감자 고구마 옥수수 수영 놀이터 미끄럼틀 그네 시소 피아노 노래 춤 그림 색깔 빨강 파랑 노랑 하양 검정 초록 고래 시계 우산 풍선 병아리 펭귄 거북이 자전거 햄버거 달걀 케이크 무지개 눈사람 해바라기 소방차 구급차 헬리콥터 우주선 문어 악어 낙타 다람쥐 망원경 돋보기 선인장 튤립 기타`.split(/\s+/));
+const DICT=new Set(`엄마 아빠 할머니 할아버지 사과 바나나 포도 딸기 수박 귤 감 배 나비 나무 바다 하늘 구름 별 달 해 비 눈 꽃 강아지 고양이 토끼 코끼리 사자 호랑이 기린 원숭이 곰 새 물고기 개구리 오리 닭 소 말 돼지 가방 모자 신발 양말 바지 우유 빵 밥 김치 물 공 인형 자동차 비행기 기차 버스 책 연필 가위 의자 책상 학교 유치원 친구 선생님 사랑 아기 얼굴 손 발 코 입 귀 머리 다리 이름 우리 나 너 지우개 장난감 로봇 공룡 아이스크림 과자 사탕 초콜릿 주스 치킨 피자 라면 계란 두부 오이 당근 토마토 감자 고구마 옥수수 수영 놀이터 미끄럼틀 그네 시소 피아노 노래 춤 그림 색깔 빨강 파랑 노랑 하양 검정 초록 고래 시계 우산 풍선 병아리 펭귄 거북이 자전거 햄버거 달걀 케이크 무지개 눈사람 해바라기 소방차 구급차 헬리콥터 우주선 문어 악어 낙타 다람쥐 망원경 돋보기 선인장 튤립 기타 하마 코뿔소 캥거루 고슴도치 올빼미 앵무새 독수리 박쥐 달팽이 무당벌레 꿀벌 메뚜기 거미 전갈 오징어 새우 가재 돌고래 상어 얼룩말 늑대 여우 너구리 판다 코알라 사슴 공작새 칠면조 백조 경찰차 트랙터 오토바이 유람선 현미경 나침반 청진기 손전등 자물쇠 열쇠 사다리 망치 트럼펫 바이올린 안경 장갑 목도리 파인애플 복숭아 브로콜리 도넛 팝콘 샌드위치 스파게티 화산 눈송이 번개`.split(/\s+/));
 function variants(s){
   const out=[],add=v=>{if(v&&v!==s&&!out.includes(v))out.push(v)};
   const chars=[...s];
@@ -375,6 +375,7 @@ async function say(t,rate=.95){
   if(my===sayTk){SPEAKING=false;lockFor(700)}   // 끝난 뒤에도 잠깐 더 잠금(아이패드가 소리를 정리할 시간)
 }
 /* 마이크를 쓴 직후 아이패드는 소리 길을 '녹음 모드'에서 '재생 모드'로 바꾸느라 첫 소리가 먹힘 → 안 들리는 무음을 먼저 재생해 길을 열어 둠 */
+const audioMode=t=>{try{if(navigator.audioSession&&navigator.audioSession.type!==t)navigator.audioSession.type=t}catch(e){}};   // 아이패드: 마이크용/재생용 소리 모드를 직접 지정
 let lastMicEnd=0,SILENT=null;
 function silentUrl(ms){
   if(SILENT)return SILENT;const sr=8000,n=Math.round(sr*ms/1000),b=new DataView(new ArrayBuffer(44+n*2));
@@ -384,6 +385,7 @@ function silentUrl(ms){
 }
 async function say0(t,rate=.95){
   const parts=Array.isArray(t)?t:[t],tk=++sayTk;
+  audioMode('playback');
   try{AUD.pause()}catch(e){}
   if('speechSynthesis' in window)speechSynthesis.cancel();
   if(IOS&&Date.now()-lastMicEnd<8000){await playClip(silentUrl(1000),tk);if(tk!==sayTk)return}
@@ -409,11 +411,11 @@ function sayTTS(t,rate=.95){if(t)audioDirty=true;
 const IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 let lastRelease=0;
 let audioDirty=false;
-function releaseAudio(){if(!audioDirty)return;audioDirty=false;try{AUD.pause();AUD.removeAttribute('src');AUD.load()}catch(e){}if('speechSynthesis' in window)speechSynthesis.cancel()}
+function releaseAudio(force){if(!audioDirty&&!force)return;audioDirty=false;try{AUD.pause();AUD.removeAttribute('src');AUD.load()}catch(e){}if('speechSynthesis' in window)speechSynthesis.cancel()}
 // 인식기는 한 번만 만들어 계속 재사용 (아이패드 Safari는 새로 만들고 버리기를 반복하면 먹통이 되기 쉬움)
 let SRI=null,running=false,cur=null,pendingStart=null;
 const DBG=[];
-function dbgEv(n){DBG.push(n);if(DBG.length>10)DBG.shift();const d=$('#dbg');if(d)d.textContent=DBG.join(' ')}
+function dbgEv(n){if(n==='start')n='start('+((navigator.audioSession&&navigator.audioSession.type)||'-')+')';DBG.push(n);if(DBG.length>10)DBG.shift();const d=$('#dbg');if(d)d.textContent=DBG.join(' ')}
 function getSRI(){
   if(SRI)return SRI;
   const r=new SR();r.lang='ko-KR';r.interimResults=true;r.maxAlternatives=5;
@@ -460,6 +462,7 @@ function startRec(cb,onVoice,onInterim,opts={}){
   if(opts.continuous){recFinish=()=>{if(last){fin(last);return true}return false};cap=setTimeout(()=>{last?fin(last):fin(null,'nospeech',true)},20000)}
   const begin=()=>{
     if(cur!==sess||got)return;
+    audioMode('play-and-record');
     const r=getSRI();r.continuous=!!opts.continuous;
     wd=setTimeout(()=>{if(!audioOk&&!got){dbgEv('noaudio');fin(null,'noaudio',true)}},2500);
     try{r.start()}catch(e){dbgEv('startfail');fin(null,'start',true)}
@@ -487,10 +490,10 @@ function go(id){document.querySelectorAll('.screen').forEach(s=>s.classList.togg
 function setStatus(t){$('#status').textContent=t}
 function showLive(t){const el=$('#live');el.textContent=t;el.classList.add('on');fitSize(el,[...t].length,72)}
 function clearLive(){const el=$('#live');el.textContent='';el.classList.remove('on')}
-function homeReset(msg='마이크를 누르고 말해봐!'){clearLive();stopRec();stopSay();S.tk++;go('home');$('#mic').classList.remove('listening','hearing','processing');setStatus(msg)}
+function homeReset(msg='마이크를 누르고 말해봐!'){clearLive();stopRec();stopSay();releaseAudio(true);audioMode('auto');S.tk++;go('home');$('#mic').classList.remove('listening','hearing','processing');setStatus(msg)}
 document.querySelectorAll('[data-home]').forEach(b=>b.onclick=()=>homeReset());
 /* ---- 낱말 카드: 그림을 눌러 그 낱말 쓰기 연습 ---- */
-const CARDS=[["나비", "🦋", 1], ["사과", "🍎", 1], ["포도", "🍇", 1], ["딸기", "🍓", 1], ["수박", "🍉", 1], ["바나나", "🍌", 1], ["토끼", "🐰", 1], ["오리", "🦆", 1], ["고래", "🐋", 1], ["나무", "🌳", 1], ["구름", "☁️", 1], ["모자", "🧢", 1], ["가방", "🎒", 1], ["시계", "⏰", 1], ["우산", "☂️", 1], ["양말", "🧦", 1], ["의자", "🪑", 1], ["인형", "🧸", 1], ["풍선", "🎈", 1], ["강아지", "🐶", 1], ["고양이", "🐱", 1], ["코끼리", "🐘", 1], ["기린", "🦒", 1], ["사자", "🦁", 1], ["꽃", "🌸", 1], ["별", "⭐", 1], ["달", "🌙", 1], ["해", "☀️", 1], ["병아리", "🐥", 1], ["호랑이", "🐯", 2], ["원숭이", "🐵", 2], ["펭귄", "🐧", 2], ["거북이", "🐢", 2], ["개구리", "🐸", 2], ["물고기", "🐟", 2], ["자동차", "🚗", 2], ["비행기", "✈️", 2], ["기차", "🚆", 2], ["버스", "🚌", 2], ["자전거", "🚲", 2], ["아이스크림", "🍦", 2], ["햄버거", "🍔", 2], ["달걀", "🥚", 2], ["당근", "🥕", 2], ["옥수수", "🌽", 2], ["케이크", "🎂", 2], ["피자", "🍕", 2], ["무지개", "🌈", 2], ["눈사람", "⛄", 2], ["해바라기", "🌻", 2], ["소방차", "🚒", 3], ["구급차", "🚑", 3], ["헬리콥터", "🚁", 3], ["우주선", "🚀", 3], ["문어", "🐙", 3], ["악어", "🐊", 3], ["공룡", "🦕", 3], ["낙타", "🐫", 3], ["다람쥐", "🐿️", 3], ["로봇", "🤖", 3], ["망원경", "🔭", 3], ["돋보기", "🔍", 3], ["선인장", "🌵", 3], ["튤립", "🌷", 3], ["피아노", "🎹", 3], ["기타", "🎸", 3]];
+const CARDS=[["하마", "🦛", 2], ["코뿔소", "🦏", 3], ["캥거루", "🦘", 3], ["고슴도치", "🦔", 3], ["다람쥐", "🐿️", 3], ["올빼미", "🦉", 3], ["앵무새", "🦜", 3], ["독수리", "🦅", 3], ["박쥐", "🦇", 2], ["달팽이", "🐌", 3], ["무당벌레", "🐞", 3], ["꿀벌", "🐝", 2], ["메뚜기", "🦗", 3], ["거미", "🕷️", 2], ["전갈", "🦂", 2], ["오징어", "🦑", 3], ["새우", "🦐", 2], ["가재", "🦞", 2], ["돌고래", "🐬", 3], ["상어", "🦈", 2], ["문어", "🐙", 2], ["악어", "🐊", 2], ["공룡", "🦕", 2], ["낙타", "🐫", 2], ["얼룩말", "🦓", 3], ["늑대", "🐺", 2], ["여우", "🦊", 2], ["너구리", "🦝", 3], ["판다", "🐼", 2], ["코알라", "🐨", 3], ["사슴", "🦌", 2], ["공작새", "🦚", 3], ["칠면조", "🦃", 3], ["백조", "🦢", 2], ["닭", "🐔", 2], ["거북이", "🐢", 3], ["펭귄", "🐧", 2], ["소방차", "🚒", 3], ["구급차", "🚑", 3], ["경찰차", "🚓", 3], ["헬리콥터", "🚁", 3], ["우주선", "🚀", 3], ["트랙터", "🚜", 3], ["오토바이", "🏍️", 3], ["유람선", "🛳️", 3], ["자전거", "🚲", 3], ["망원경", "🔭", 3], ["현미경", "🔬", 3], ["돋보기", "🔍", 3], ["나침반", "🧭", 3], ["청진기", "🩺", 3], ["손전등", "🔦", 3], ["자물쇠", "🔒", 3], ["열쇠", "🔑", 2], ["사다리", "🪜", 3], ["망치", "🔨", 2], ["트럼펫", "🎺", 3], ["바이올린", "🎻", 3], ["피아노", "🎹", 3], ["안경", "👓", 2], ["장갑", "🧤", 2], ["목도리", "🧣", 3], ["파인애플", "🍍", 3], ["복숭아", "🍑", 3], ["브로콜리", "🥦", 3], ["도넛", "🍩", 2], ["초콜릿", "🍫", 3], ["팝콘", "🍿", 2], ["샌드위치", "🥪", 3], ["스파게티", "🍝", 3], ["무지개", "🌈", 3], ["화산", "🌋", 2], ["선인장", "🌵", 3], ["튤립", "🌷", 2], ["해바라기", "🌻", 3], ["눈송이", "❄️", 3], ["번개", "⚡", 2]];
 (function(){
   const arr=CARDS.map(([w,e,l])=>({w,e,l}));
   for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]}   // 매번 다른 순서
@@ -558,7 +561,6 @@ async function showConfirm(){
   $('#cWord').textContent=w;fitSize($('#cWord'),[...w].length,260);
   $('#cQ').textContent=`‘${w}’${josa(w)} 말한 거 ${first?'맞니?':'야?'}`;
   const q=first?[w,`${josa(w)} 말한 거, 맞니?`]:['그럼,',w,`${josa(w)} 말한 거야?`];
-  if(S.firstAsk){S.firstAsk=false;q.push('맞으면 동그라미, 아니면 엑스를 눌러줘.')}
   stopRec();await micIdle();
   if(tk!==S.tk||S.screen!=='confirm')return;
   await say(q);
