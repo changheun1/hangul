@@ -374,10 +374,19 @@ async function say(t,rate=.95){
   await Promise.race([p,new Promise(r=>setTimeout(r,20000))]);   // 혹시 끝 신호가 안 와도 20초 뒤엔 풀림
   if(my===sayTk){SPEAKING=false;lockFor(700)}   // 끝난 뒤에도 잠깐 더 잠금(아이패드가 소리를 정리할 시간)
 }
+/* 마이크를 쓴 직후 아이패드는 소리 길을 '녹음 모드'에서 '재생 모드'로 바꾸느라 첫 소리가 먹힘 → 안 들리는 무음을 먼저 재생해 길을 열어 둠 */
+let lastMicEnd=0,SILENT=null;
+function silentUrl(ms){
+  if(SILENT)return SILENT;const sr=8000,n=Math.round(sr*ms/1000),b=new DataView(new ArrayBuffer(44+n*2));
+  const W=(o,t)=>[...t].forEach((c,i)=>b.setUint8(o+i,c.charCodeAt(0)));
+  W(0,'RIFF');b.setUint32(4,36+n*2,true);W(8,'WAVE');W(12,'fmt ');b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,1,true);b.setUint32(24,sr,true);b.setUint32(28,sr*2,true);b.setUint16(32,2,true);b.setUint16(34,16,true);W(36,'data');b.setUint32(40,n*2,true);
+  return SILENT=URL.createObjectURL(new Blob([b.buffer],{type:'audio/wav'}));
+}
 async function say0(t,rate=.95){
   const parts=Array.isArray(t)?t:[t],tk=++sayTk;
   try{AUD.pause()}catch(e){}
   if('speechSynthesis' in window)speechSynthesis.cancel();
+  if(IOS&&Date.now()-lastMicEnd<8000){await playClip(silentUrl(1000),tk);if(tk!==sayTk)return}
   const files=parts.map(clipFor);
   prefetch(files);                           // 다음 조각을 미리 받아 두어 틈이 생기지 않게
   if(files.length&&files.every(Boolean)){
@@ -415,12 +424,12 @@ function getSRI(){
   r.onspeechend=()=>{cur&&cur.voice(false)};r.onsoundend=()=>{cur&&cur.voice(false)};
   r.onresult=e=>{dbgEv('res'+e.results.length);cur&&cur.result(e)};
   r.onerror=e=>{dbgEv('err:'+e.error);cur&&cur.error(e)};
-  r.onend=()=>{running=false;dbgEv('end');if(pendingStart){const f=pendingStart;pendingStart=null;f()}else if(cur)cur.end()};
+  r.onend=()=>{running=false;lastMicEnd=Date.now();dbgEv('end');if(pendingStart){const f=pendingStart;pendingStart=null;f()}else if(cur)cur.end()};
   return SRI=r;
 }
 function discardSRI(){const o=SRI;SRI=null;running=false;pendingStart=null;if(o){try{o.onstart=o.onaudiostart=o.onsoundstart=o.onspeechstart=o.onspeechend=o.onsoundend=o.onresult=o.onerror=o.onend=null;o.abort()}catch(e){}}}
 function micIdle(){return new Promise(res=>{const t0=Date.now();(function chk(){if(!running||Date.now()-t0>1800)setTimeout(res,350);else setTimeout(chk,40)})()})}   // 마이크가 완전히 닫힐 때까지 기다림 (열려 있으면 아이패드가 다른 소리를 작게 줄임)
-function stopRec(){lastRelease=Date.now();lockFor(500);cur=null;pendingStart=null;if(SRI&&running){try{SRI.stop()}catch(e){}}}
+function stopRec(){lastRelease=Date.now();lastMicEnd=Date.now();lockFor(500);cur=null;pendingStart=null;if(SRI&&running){try{SRI.stop()}catch(e){}}}
 let recFinish=null;
 function startRec(cb,onVoice,onInterim,opts={}){
   stopRec();recFinish=null;
