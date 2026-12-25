@@ -228,6 +228,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
   <div style="margin-top:14px;font-size:18px;text-align:left">첫 화면 배경 사진 <span style="font-size:14px;color:#888">(이 기기 안에만 저장돼요)</span>
     <div class="big" style="margin-top:8px"><button id="bgPick" style="padding:10px 20px;font-size:18px">사진 고르기</button><button id="bgClear" style="padding:10px 20px;font-size:18px">기본 배경</button></div>
     <input id="bgFile" type="file" accept="image/*" hidden></div>
+  <label style="display:block;margin-top:16px;font-size:18px;text-align:left">맞춤법 교정 Gemini 키 <span style="font-size:14px;color:#888">(이 기기 안에만 저장, 비우면 사용 안 함)</span><input id="gkey" type="password" autocomplete="off" placeholder="비워 두면 교정 없이 들은 그대로" style="font-size:18px;width:100%;padding:8px;border-radius:10px;border:1px solid #ddd;margin-top:6px;box-sizing:border-box"></label>
   <label style="display:block;margin-top:16px;font-size:18px;text-align:left">목소리 <select id="voiceSel" style="font-size:18px;width:100%;padding:8px;border-radius:12px;margin-top:6px"></select></label>
   <div class="big"><button id="typeCancel">취소</button><button id="typeOk" class="p">시작</button></div>
 </div></div>
@@ -315,6 +316,13 @@ function buildStrokes(ch){
   return [...put(keysOf(cho),L),...V,...(f?put(keysOf(jong),T):[])];
 }
 
+/* 획이 초성/중성/종성 중 어디에 속하는지: [[시작,끝),…] */
+function strokeGroups(ch){
+  if(!isSyl(ch))return[[0,(G[ch]||[]).length]];
+  const {cho,jung,jong}=decomp(ch),cnt=ks=>ks.reduce((a,k)=>a+G[k].length,0);
+  const c=cnt(keysOf(cho)),v=VSPLIT[jung]?cnt([...VSPLIT[jung]]):G[jung].length,t=jong?cnt(keysOf(jong)):0;
+  const out=[[0,c],[c,c+v]];if(t)out.push([c+v,c+v+t]);return out;
+}
 /* ================= 비슷한 소리 후보 / 단어장 ================= */
 const CONF_I=[['ㄱ','ㅋ','ㄲ'],['ㄷ','ㅌ','ㄸ'],['ㅂ','ㅍ','ㅃ'],['ㅅ','ㅆ'],['ㅈ','ㅊ','ㅉ'],['ㄴ','ㄹ']];
 const CONF_V=[['ㅐ','ㅔ'],['ㅗ','ㅓ'],['ㅜ','ㅡ'],['ㅏ','ㅓ'],['ㅑ','ㅕ'],['ㅛ','ㅠ'],['ㅏ','ㅑ']];
@@ -525,7 +533,7 @@ function micStart(attempt,keep){
       if(attempt<3&&Date.now()-SESS<22000&&err!=='not-allowed'&&err!=='service-not-allowed'&&err!=='unsupported'){$('#mic').classList.add('listening');setTimeout(()=>{if(S.screen==='home')micStart(attempt+1,true)},1500);return}
       clearLive();
       if(err==='not-allowed'||err==='service-not-allowed'){setStatus('마이크를 허용해 주세요. 주소창 맨 왼쪽의 ⓘ 또는 설정 아이콘을 누르고 마이크를 ‘허용’으로 바꿔주세요.');return}
-      setStatus('잘 못 들었어요. 다시 눌러볼까요?'+(err&&err!=='nospeech'?` (${err})`:'')+' ['+DBG.join(' ')+']');say('어, 잘 못 들었어. 다시 한 번 말해줄래?');return;
+      setStatus('잘 못 들었어요. 다시 눌러볼까요?'+(err&&err!=='nospeech'?` (${err})`:'')+' ['+DBG.join(' ')+']');return;
     }
     handleHeard(alts);
   },v=>{$('#mic').classList.toggle('hearing',v);if($('#mic').classList.contains('listening')&&!$('#mic').classList.contains('warming')&&!S.interim)setStatus(v?'소리가 들려요! 계속 말해보세요':'지금 말해보세요!')},t=>{S.interim=true;showLive(t);const c=clipFor(t.trim());if(c)cacheClip(c)},{continuous:true,onReady:()=>{if($('#mic').classList.contains('listening')){$('#mic').classList.remove('warming');if(!S.interim)setStatus('지금 말해보세요!')}},onFinishing:()=>{$('#mic').classList.remove('listening','hearing','warming');$('#mic').classList.add('processing');setStatus('잘 들었어요! 정리하는 중…')}});
@@ -545,23 +553,55 @@ $('#mic').onclick=()=>{
   const wait=Math.max(0,800-(Date.now()-lastRelease));
   setTimeout(()=>{if($('#mic').classList.contains('listening')&&S.screen==='home')micStart(0)},wait);
 };
-function handleHeard(alts){
+/* ---- 맞춤법 교정 (Gemini): 키는 이 기기(localStorage)에만 저장하고 코드·저장소에는 넣지 않음 ---- */
+async function correctSpelling(alts){
+  const key=localStorage.getItem('gkey');if(!key)return null;
+  const model=localStorage.getItem('gmodel')||'gemini-flash-latest';
+  const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),6000);
+  const prompt='너는 5~7세 아이의 말을 바르게 고쳐 쓰는 한국어 교정기야. 아래는 아이가 말한 것을 음성인식한 후보들이야(첫째가 가장 유력). 아이는 발음이 부정확해서 소리 나는 대로, 또는 어린아이 말투로 말해. 소리 난 그대로 쓰지 말고, 아이가 실제로 하려던 말을 표준어 맞춤법과 띄어쓰기에 맞는 문장으로 고쳐줘. 예: "학교에 가써요"→"학교에 갔어요", "해쪄요"→"했어요", "먹꼬 시퍼요"→"먹고 싶어요", "이써요"→"있어요", "조아요"→"좋아요", "머거"→"먹어". 낱말 하나면 낱말만, 문장이면 문장 하나만 쓰고, 뜻을 바꾸거나 말을 덧붙이지 마. 설명 없이 JSON으로만 답해: {"text":"고친 문장","alts":["다른 가능성1","다른 가능성2"]}\n후보: '+JSON.stringify(alts.slice(0,5));
+  try{
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:.2,responseMimeType:'application/json'}})});
+    if(!r.ok)throw new Error('http '+r.status);
+    const j=await r.json(),t=j.candidates&&j.candidates[0]&&j.candidates[0].content.parts.map(p=>p.text).join('');
+    const o=JSON.parse(t);return o&&o.text?{text:String(o.text),alts:Array.isArray(o.alts)?o.alts.map(String):[]}:null;
+  }catch(e){dbgEv('gem:'+(e.name==='AbortError'?'timeout':e.message));return null}finally{clearTimeout(to)}
+}
+/* 키가 없거나 연결이 안 될 때를 위한 기본 규칙: 아이 말투·소리 나는 대로 쓴 말을 바로잡음 */
+const CHILD_FIX=[['시퍼요','싶어요'],['시퍼','싶어'],['이써요','있어요'],['이써','있어'],['업써요','없어요'],['업써','없어'],['조아요','좋아요'],['조아','좋아'],['머거요','먹어요'],['머거','먹어'],['마니','많이'],['안녕하세여','안녕하세요'],['괜차나요','괜찮아요'],['괜차나','괜찮아'],['그래써요','그랬어요'],['그래써','그랬어']];
+function childFix(t){
+  let o=t;
+  CHILD_FIX.forEach(([a,b])=>{o=o.split(a).join(b)});
+  const put=(ch)=>{const c=ch.charCodeAt(0)-0xAC00;return String.fromCharCode(0xAC00+Math.floor(c/28)*28+20)};   // 받침 ㅆ 붙이기
+  const open=ch=>/[가-힣]/.test(ch)&&(ch.charCodeAt(0)-0xAC00)%28===0;
+  o=o.replace(/([가-힣])([써쪄쩌])요/g,(m,p,e)=>(open(p)&&(e!=='써'||!/^(글|이름|편지|글씨)$/.test(p)))?put(p)+'어요':m);        // 가써요→갔어요, 해쪄요→했어요
+  o=o.replace(/([가-힣])([써쪄쩌])(?![가-힣])/g,(m,p,e)=>(open(p)&&e!=='써')?put(p)+'어':m);                                                  // 해쪄→했어
+  o=o.replace(/([가-힣][ㄱ-ㅎ]?)꼬(?![가-힣])/g,(m,p)=>(p.charCodeAt(0)-0xAC00)%28!==0?p+'고':m);                                            // 먹꼬→먹고
+  return o;
+}
+async function handleHeard(alts){
+  let fixed=null;
+  if(localStorage.getItem('gkey')){setStatus('맞춤법 확인하는 중…');fixed=await correctSpelling(alts)}
+  if(fixed)alts=[fixed.text,...fixed.alts,...alts];
+  else{const f=childFix(alts[0]||'');if(f&&f!==alts[0])alts=[f,...alts]}
   const c=[];alts.forEach(a=>{const w=clean(a);if(w&&!c.includes(w))c.push(w)});
-  if(!c.length){setStatus('글자를 못 찾았어요. 다시 말해볼까요?');say('어, 잘 못 들었어. 다시 한 번 말해줄래?');return}
-  if([...c[0]].filter(isSyl).length>40){setStatus('조금만 짧게 말해주세요!');say('조금만 짧게, 다시 말해줄래?');return}
+  if(!c.length){setStatus('글자를 못 찾았어요. 다시 말해볼까요?');return}
+  if([...c[0]].filter(isSyl).length>40){setStatus('조금만 짧게 말해주세요!');return}
   if(!c[0].includes(' ')&&c[0].length<=6)variants(c[0]).forEach(v=>{if(!c.includes(v))c.push(v)});
   S.cands=c.slice(0,6);S.ci=0;
   showConfirm();
 }
 
 /* ---- 2) 되묻기 ---- */
+const VOICE_Q=false;
 async function showConfirm(){
   go('confirm');
   const w=S.cands[S.ci],tk=++S.tk,first=S.ci===0;
   $('#cWord').textContent=w;fitSize($('#cWord'),[...w].length,260);
   $('#cQ').textContent=`‘${w}’${josa(w)} 말한 거 ${first?'맞니?':'야?'}`;
   const q=first?[w,`${josa(w)} 말한 거, 맞니?`]:['그럼,',w,`${josa(w)} 말한 거야?`];
-  stopRec();await micIdle();
+  stopRec();
+  if(!VOICE_Q)return;                         // 소리로 되묻지 않고 글자와 ⭕❌ 버튼만 보여줌 (소리 재생이 다음 마이크 인식을 방해함)
+  await micIdle();
   if(tk!==S.tk||S.screen!=='confirm')return;
   await say(q);
   if(tk!==S.tk||S.screen!=='confirm')return;
@@ -593,7 +633,7 @@ new ResizeObserver(()=>{if(S.screen==='write'){fit();if(S.strokes&&S.syls)prepar
 const px=([x,y])=>[OX+(7+x*.86)/100*SZ,OY+(7+y*.86)/100*SZ];
 const tplPx=i=>S.tpl[i];
 /* ---- 글꼴 글자를 안내선·완성 모양으로 사용 (획 위치는 글꼴 글자에 맞춰 정렬) ---- */
-const FONT='"Apple SD Gothic Neo","Pretendard","Noto Sans KR",-apple-system,sans-serif';
+let FONT='"Apple SD Gothic Neo","Pretendard","Noto Sans KR",-apple-system,sans-serif';
 let GL=null;
 const newLayer=()=>{const c=document.createElement('canvas');c.width=cv.width;c.height=cv.height;return c};
 function glyphLayer(ch,color){
@@ -640,6 +680,115 @@ function tinted(i){
   if(S.tint[i])return S.tint[i];
   const c=newLayer(),x=c.getContext('2d');x.drawImage(S.parts[i],0,0);x.globalCompositeOperation='source-in';x.fillStyle='#ffc9b6';x.fillRect(0,0,c.width,c.height);return S.tint[i]=c;
 }
+/* 글꼴 글자의 덩어리(초성·중성·종성)를 찾아, 각 자모의 획을 그 덩어리 위치·크기에 맞춤 */
+function inkComponents(c){
+  const w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data,st=4,gw=Math.ceil(w/st),gh=Math.ceil(h/st),lab=new Int32Array(gw*gh),comps=[];
+  const on=(gx,gy)=>d[((gy*st)*w+gx*st)*4+3]>60;
+  for(let gy=0;gy<gh;gy++)for(let gx=0;gx<gw;gx++){
+    if(lab[gy*gw+gx]||!on(gx,gy))continue;
+    const id=comps.length+1,q=[[gx,gy]];lab[gy*gw+gx]=id;let n=0,b=[1e9,1e9,-1,-1];
+    while(q.length){const [x,y]=q.pop();n++;if(x<b[0])b[0]=x;if(x>b[2])b[2]=x;if(y<b[1])b[1]=y;if(y>b[3])b[3]=y;
+      for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=gw||ny>=gh||lab[ny*gw+nx]||!on(nx,ny))continue;lab[ny*gw+nx]=id;q.push([nx,ny])}}
+    comps.push({id,n,b:[b[0]*st/dpr,b[1]*st/dpr,(b[2]+1)*st/dpr,(b[3]+1)*st/dpr]});
+  }
+  GL.lab=lab;GL.gw=gw;GL.st=st;GL.data=d;
+  return comps.filter(k=>k.n>25);
+}
+function groupFit(ch){
+  try{
+    const groups=strokeGroups(ch);if(groups.length<2&&isSyl(ch))return;
+    const comps=inkComponents(GL.dark);if(!comps.length)return;
+    const bbox=idx=>{let a=[1e9,1e9,-1e9,-1e9];idx.forEach(i=>S.tpl[i].forEach(([x,y])=>{a[0]=Math.min(a[0],x);a[1]=Math.min(a[1],y);a[2]=Math.max(a[2],x);a[3]=Math.max(a[3],y)}));return a};
+    const gi=groups.map(([a,b])=>Array.from({length:b-a},(_,k)=>a+k)),gb=gi.map(bbox);
+    const dist=(c,a)=>{const cx=(c.b[0]+c.b[2])/2,cy=(c.b[1]+c.b[3])/2,dx=Math.max(a[0]-cx,0,cx-a[2]),dy=Math.max(a[1]-cy,0,cy-a[3]);return dx*dx+dy*dy+1e-3*((cx-(a[0]+a[2])/2)**2+(cy-(a[1]+a[3])/2)**2)};
+    // 덩어리 → 그 덩어리를 쓰는 자모들. 덩어리 없이 남는 자모는 가장 가까운 덩어리를 다른 자모와 같이 씀(글꼴에서 붙어 있는 경우)
+    const own=new Map();comps.forEach(c=>own.set(c,new Set()));
+    comps.forEach(c=>{let bi=0,bd=1e18;gb.forEach((a,g)=>{const d=dist(c,a);if(d<bd){bd=d;bi=g}});own.get(c).add(bi)});
+    gi.forEach((_,g)=>{if([...own.values()].some(set=>set.has(g)))return;let bc=comps[0],bd=1e18;comps.forEach(c=>{const d=dist(c,gb[g]);if(d<bd){bd=d;bc=c}});own.get(bc).add(g)});
+    // 붙어 있는 덩어리는 픽셀을 가장 가까운 자모에 나눠 자모별 범위를 구함
+    const T=gi.map(()=>[1e9,1e9,-1e9,-1e9]),ext=(t,x0,y0,x1,y1)=>{t[0]=Math.min(t[0],x0);t[1]=Math.min(t[1],y0);t[2]=Math.max(t[2],x1);t[3]=Math.max(t[3],y1)};
+    const w=GL.dark.width,d=GL.data;
+    own.forEach((gs,c)=>{
+      const arr=[...gs];
+      if(arr.length===1){const b=c.b;ext(T[arr[0]],b[0],b[1],b[2],b[3]);return}
+      const xs=arr.map(()=>[]),ys=arr.map(()=>[]),st=GL.st,gw=GL.gw;
+      for(let Y=Math.floor(c.b[1]*dpr/st);Y<=Math.ceil(c.b[3]*dpr/st);Y++)for(let X=Math.floor(c.b[0]*dpr/st);X<=Math.ceil(c.b[2]*dpr/st);X++){
+        if(GL.lab[Y*gw+X]!==c.id)continue;const cx=X*st/dpr,cy=Y*st/dpr;let bi=0,bd=1e18;
+        arr.forEach((g,k)=>{gi[g].forEach(si=>{const dd=segDist(cx,cy,S.tpl[si]);if(dd<bd){bd=dd;bi=k}})});xs[bi].push(cx);ys[bi].push(cy);
+      }
+      const tr=a=>{a.sort((p,q)=>p-q);const n=a.length;return[a[Math.floor(n*.02)],a[Math.min(n-1,Math.floor(n*.98))]]};
+      arr.forEach((g,k)=>{if(xs[k].length<20)return;const [x0,x1]=tr(xs[k]),[y0,y1]=tr(ys[k]);ext(T[g],x0,y0,x1+st/dpr,y1+st/dpr)});
+    });
+    if(T.some(t=>t[0]>1e8))return;
+    GL.gids=gi.map((idx,g)=>({idx,ids:new Set(comps.filter(c=>own.get(c).has(g)).map(c=>c.id))}));
+    const half=SZ*.03,m=(v,s0,s1,t0,t1)=>s1-s0<SZ*.02?(t0+t1)/2:t0+half+(v-s0)*((t1-t0)-2*half)/(s1-s0);
+    gi.forEach((idx,g)=>{const a=gb[g],t=T[g];idx.forEach(i=>{S.tpl[i]=S.tpl[i].map(([x,y])=>[m(x,a[0],a[2],t[0],t[2]),m(y,a[1],a[3],t[1],t[3])])})});
+  }catch(e){GL.lab=null;GL.gids=null}
+}
+/* 안내선의 각 점을 글꼴 글자 획의 한가운데로 끌어당김 → 휘어진 획(ㄱ의 꼬리, ㅅ, ㅈ …)도 따라감 */
+function snapStrokes(){
+  if(!GL.lab||!GL.gids)return;
+  const w=GL.dark.width,h=GL.dark.height,d=GL.data,r=SZ*.1,step=2;
+  const inkAt=(x,y,ids)=>{const X=Math.round(x*dpr),Y=Math.round(y*dpr);if(X<0||Y<0||X>=w||Y>=h||d[(Y*w+X)*4+3]<=60)return false;return ids.has(GL.lab[((Y/GL.st)|0)*GL.gw+((X/GL.st)|0)])};
+  const off=(x,y,nx,ny,ids)=>{
+    const N=Math.round(r/step),runs=[];let cur=null;
+    for(let k=-N;k<=N;k++){const o=k*step;if(inkAt(x+nx*o,y+ny*o,ids)){if(!cur)cur=[o,o];else cur[1]=o}else if(cur){runs.push(cur);cur=null}}
+    if(cur)runs.push(cur);if(!runs.length)return null;
+    let bd=1e9,br=null;runs.forEach(ru=>{const dd=ru[0]<=0&&0<=ru[1]?0:Math.min(Math.abs(ru[0]),Math.abs(ru[1]));if(dd<bd){bd=dd;br=ru}});
+    return(br[0]+br[1])/2;
+  };
+  const smooth=a=>{for(let it=0;it<3;it++){const b=a.slice();for(let i=1;i<a.length-1;i++)b[i]=(a[i-1]+2*a[i]+a[i+1])/4;a=b}return a};
+  GL.gids.forEach(({idx,ids})=>idx.forEach(si=>{
+    const st=S.tpl[si];if(st.length<2)return;
+    const segs=[];
+    for(let k=1;k<st.length;k++){
+      const [ax,ay]=st[k-1],[bx,by]=st[k],L=Math.hypot(bx-ax,by-ay);if(L<1)continue;
+      const nx=-(by-ay)/L,ny=(bx-ax)/L,n=Math.max(2,Math.round(L/(SZ*.04)));
+      const pts=[],os=[];
+      for(let j=0;j<=n;j++){const t=j/n,x=ax+(bx-ax)*t,y=ay+(by-ay)*t;pts.push([x,y]);os.push(off(x,y,nx,ny,ids))}
+      // 못 찾은 점은 이웃 값으로 메움
+      let last=null;for(let j=0;j<os.length;j++){if(os[j]==null)os[j]=last;else last=os[j]}last=null;for(let j=os.length-1;j>=0;j--){if(os[j]==null)os[j]=last;else last=os[j]}
+      segs.push({pts,os:os.map(v=>v==null?0:v),nx,ny});
+    }
+    if(!segs.length)return;
+    segs.forEach(g=>g.os=smooth(g.os));
+    const out=[];
+    segs.forEach((g,k)=>{
+      g.pts.forEach(([x,y],j)=>{
+        const first=j===0,lastp=j===g.pts.length-1;let px_=x+g.nx*g.os[j],py_=y+g.ny*g.os[j];
+        if(first&&k>0){            // 꺾이는 점: 앞·뒤 선분 두 쪽의 이동을 합침 (거의 직선이면 평균)
+          const p=segs[k-1],q=g,dot=p.nx*q.nx+p.ny*q.ny,o1=p.os[p.os.length-1],o2=q.os[0];
+          if(dot>.8){px_=x+(p.nx*o1+q.nx*o2)/2;py_=y+(p.ny*o1+q.ny*o2)/2}else{px_=x+p.nx*o1+q.nx*o2;py_=y+p.ny*o1+q.ny*o2}
+          out.pop();
+        }
+        out.push([px_,py_]);
+      });
+    });
+    S.tpl[si]=extendEnds(out,ids,off,inkAt);
+  }));
+}
+/* 획의 양 끝을 글꼴 글자의 획 끝까지 따라 늘림 (휘어진 꼬리도 따라가며, 끝에서 굵기의 절반만큼은 되돌림) */
+function extendEnds(pts,ids,off,inkAt){
+  if(pts.length<2)return pts;
+  const step=SZ*.012,maxN=Math.round(SZ*.3/step),half=SZ*.03;
+  const grow=(from,prev)=>{
+    let p=from.slice(),dx=from[0]-prev[0],dy=from[1]-prev[1],L=Math.hypot(dx,dy)||1;dx/=L;dy/=L;
+    const path=[];
+    for(let k=0;k<maxN;k++){
+      const nx=p[0]+dx*step,ny=p[1]+dy*step;
+      if(!inkAt(nx,ny,ids))break;
+      const o=off(nx,ny,-dy,dx,ids);
+      if(o==null||Math.abs(o)>step*2)break;
+      const q=[nx-dy*o,ny+dx*o],ddx=q[0]-p[0],ddy=q[1]-p[1],dl=Math.hypot(ddx,ddy)||1;
+      dx=(dx*2+ddx/dl)/3;dy=(dy*2+ddy/dl)/3;const dn=Math.hypot(dx,dy)||1;dx/=dn;dy/=dn;
+      p=q;path.push(q);
+    }
+    const keep=Math.max(0,path.length-Math.round(half/step));
+    return path.slice(0,keep);
+  };
+  const n=pts.length,tail=grow(pts[n-1],pts[Math.max(0,n-3)]),head=grow(pts[0],pts[Math.min(n-1,2)]);
+  return [...head.reverse(),...pts,...tail];
+}
 function prepare(){
   const ch=S.syls[S.idx],n=S.strokes.length;
   GL={dark:glyphLayer(ch,'#2b2b3a'),gray:glyphLayer(ch,'#e9e3d7'),orange:glyphLayer(ch,'#ffc9b6')};
@@ -651,7 +800,10 @@ function prepare(){
     const tx0=bb[0]+half,ty0=bb[1]+half,tx1=bb[2]-half,ty1=bb[3]-half;
     S.tpl=raw.map(st=>st.map(([x,y])=>[m(x,a[0],a[2],tx0,tx1),m(y,a[1],a[3],ty0,ty1)]));
   }
+  GL.lab=null;GL.gids=null;
+  groupFit(ch);
   refineStrokes();
+  snapStrokes();
   S.full=S.si>=n;S.fullT=0;
 }
 function startWrite(word,solo=false){
@@ -696,7 +848,7 @@ function evalStroke(ink,tpl){
   const closed=dist(tpl[0],tpl[tpl.length-1])<.15*tl;
   return sum/N<tol*.9&&mx<tol*2&&dist(D[0],T[0])<tol*1.4&&(closed||dist(D[N-1],T[N-1])<tol*1.6);
 }
-window.__eval={evalStroke,buildStrokes};
+window.__eval={evalStroke,buildStrokes,coverage(){const d=GL.dark.getContext('2d').getImageData(0,0,GL.dark.width,GL.dark.height).data;let ok=0,tot=0;S.tpl.forEach(st=>{for(let k=1;k<st.length;k++)for(let t=0;t<=1;t+=.1){const x=(st[k-1][0]+(st[k][0]-st[k-1][0])*t)*dpr,y=(st[k-1][1]+(st[k][1]-st[k-1][1])*t)*dpr;tot++;if(d[((Math.round(y)*GL.dark.width)+Math.round(x))*4+3]>60)ok++}});return ok/tot}};
 
 /* 입력 (애플펜슬 우선: 펜이 감지되면 손바닥 터치는 무시) */
 let penSeen=false,pid=null;
@@ -803,6 +955,7 @@ $('#bgFile').onchange=e=>{
 applyBg();
 /* ---- 직접 입력 (부모용) ---- */
 function fillVoices(){const sel=$('#voiceSel');if(!sel)return;const vs=koVoices().sort((a,b)=>voiceScore(b)-voiceScore(a)),cur=pickVoice();sel.innerHTML=vs.map(v=>`<option value="${v.name}" ${cur&&v.name===cur.name?'selected':''}>${v.name}</option>`).join('')||'<option>기본 목소리</option>'}
+$('#gkey').value=localStorage.getItem('gkey')||'';$('#gkey').onchange=e=>{const v=e.target.value.trim();v?localStorage.setItem('gkey',v):localStorage.removeItem('gkey')};
 $('#voiceSel').onchange=e=>{localStorage.setItem('voice',e.target.value);sayTTS('안녕, 이 목소리로 말할게.')};
 $('#typeBtn').onclick=()=>{fillVoices();$('#modal').classList.add('on');setTimeout(()=>$('#typed').focus(),50)};
 $('#typeCancel').onclick=()=>$('#modal').classList.remove('on');
