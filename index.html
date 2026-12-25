@@ -375,7 +375,7 @@ function startRec(cb,onVoice,onInterim,opts={}){
   let got=false,last=null,timer=null,cap=null,audioOk=false;
   const ev=n=>{DBG.push(n);if(DBG.length>8)DBG.shift()};
   r.onstart=()=>ev('start');r.onaudiostart=()=>{audioOk=true;clearTimeout(wd);ev('audio');if(opts.onReady)opts.onReady()};
-  const wd=setTimeout(()=>{if(!audioOk&&!got){ev('noaudio');fin(null,'noaudio')}},2200);
+  const wd=setTimeout(()=>{if(!audioOk&&!got){ev('noaudio');fin(null,'noaudio')}},2000);
   const fin=(a,err)=>{if(got)return;got=true;clearTimeout(wd);ev('fin:'+(err||(a?'ok':'none')));clearTimeout(timer);clearTimeout(cap);recFinish=null;try{r.onend=r.onerror=r.onresult=null;r.stop()}catch(e){}if(rec===r)rec=null;
     if(a&&opts.onFinishing){opts.onFinishing();setTimeout(()=>cb(a,err),700)}else cb(a,err)};
   if(opts.continuous){recFinish=()=>{if(last){fin(last);return true}return false};cap=setTimeout(()=>{last?fin(last):fin(null,'nospeech')},20000)}
@@ -426,14 +426,15 @@ $('#mic').addEventListener('pointerdown',e=>{
 });
 /* ---- 1) 듣기 ---- */
 let unlockedTTS=false;
-function micStart(attempt){
-  S.interim=false;clearLive();$('#mic').classList.add('listening','warming');setStatus('마이크 켜는 중… 잠깐만요');
+let SESS=0;
+function micStart(attempt,keep){
+  if(!keep){SESS=Date.now();S.interim=false;clearLive();$('#mic').classList.add('listening','warming');setStatus('마이크 켜는 중… 잠깐만요')}
   const t0=Date.now();
   startRec((alts,err)=>{
     $('#mic').classList.remove('listening','hearing','processing','warming');
     if(!alts){
       // 시작 직후 실패(마이크가 아직 정리 중일 때 등)면 한 번 자동으로 다시 시도
-      if(attempt<2&&Date.now()-t0<3500&&err!=='not-allowed'&&err!=='service-not-allowed'&&err!=='unsupported'){setTimeout(()=>{if(S.screen==='home')micStart(attempt+1)},700);return}
+      if(attempt<8&&Date.now()-SESS<15000&&err!=='not-allowed'&&err!=='service-not-allowed'&&err!=='unsupported'){$('#mic').classList.add('listening');setTimeout(()=>{if(S.screen==='home')micStart(attempt+1,true)},900);return}
       clearLive();
       if(err==='not-allowed'||err==='service-not-allowed'){setStatus('마이크를 허용해 주세요. 주소창 맨 왼쪽의 ⓘ 또는 설정 아이콘을 누르고 마이크를 ‘허용’으로 바꿔주세요.');return}
       setStatus('잘 못 들었어요. 다시 눌러볼까요?'+(err&&err!=='nospeech'?` (${err})`:'')+' ['+DBG.join(' ')+']');say('어, 잘 못 들었어. 다시 한 번 말해줄래?');return;
@@ -444,8 +445,7 @@ function micStart(attempt){
 $('#mic').onclick=()=>{
   if(S.screen!=='home'||$('#mic').classList.contains('processing'))return;
   if($('#mic').classList.contains('listening')){          // 듣는 중에 한 번 더 누르면 "여기까지"로 마무리 → 바로 확인 단계로
-    if(recFinish&&recFinish())return;
-    setStatus('아직 말소리를 못 들었어요. 말하고 눌러주세요!');return}
+    return}
   unlockAudio();
   if(!unlockedTTS){unlockedTTS=true;sayTTS('')}   // iOS: 처음 한 번만 사용자 터치 안에서 음성 출력 잠금 해제
   releaseAudio();                            // 말하기 소리가 마이크를 붙잡지 않게 정리
