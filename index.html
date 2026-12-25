@@ -293,6 +293,8 @@ $('#mic').addEventListener('pointerdown',e=>{
 /* ---- 1) 듣기 ---- */
 $('#mic').onclick=()=>{
   if(S.screen!=='home')return;
+  if($('#mic').classList.contains('listening')){          // 듣는 중에 한 번 더 누르면 멈춤
+    stopRec();$('#mic').classList.remove('listening');setStatus('멈췄어요. 다시 누르면 들을게요!');return}
   say('');                                   // iOS: 사용자 터치 안에서 음성 출력 잠금 해제
   if(!SR){setStatus('이 브라우저는 음성 인식을 지원하지 않아요. Chrome이나 Safari로 열어주세요.');return}
   $('#mic').classList.add('listening');setStatus('듣고 있어요… 말해보세요!');
