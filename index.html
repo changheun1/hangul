@@ -332,7 +332,7 @@ const pick=a=>a[Math.floor(Math.random()*a.length)];
 const AUD=new Audio();AUD.preload='auto';AUD.addEventListener('ended',()=>{lastRelease=Date.now()});AUD.addEventListener('pause',()=>{lastRelease=Date.now()});
 AUD.addEventListener('play',()=>{if(!String(AUD.src).startsWith('data:'))audioDirty=true});
 let MAN={phrases:{},have:new Set()},sayTk=0;
-fetch('audio/manifest.json').then(r=>r.json()).then(m=>{MAN={phrases:m.phrases,have:new Set(m.have)}}).catch(()=>{});
+fetch('audio/manifest.json').then(r=>r.json()).then(m=>{MAN={phrases:m.phrases,have:new Set(m.have)};prefetch(Object.values(MAN.phrases).map(f=>'audio/'+f))}).catch(()=>{});
 const hexn=t=>[...t].map(c=>c.charCodeAt(0).toString(16)).join('-');
 const clipFor=t=>MAN.phrases[t]?'audio/'+MAN.phrases[t]:MAN.have.has(t)?'audio/'+hexn(t)+'.mp3':null;
 function unlockAudio(){try{AUD.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';AUD.play().catch(()=>{})}catch(e){}}
@@ -343,11 +343,14 @@ function playClip(url,tk){
     AUD.src=url;AUD.play().catch(()=>res(false));
   });
 }
+function stopSay(){sayTk++;try{AUD.pause()}catch(e){}if('speechSynthesis' in window)speechSynthesis.cancel()}
+function prefetch(files){files.forEach(f=>{if(f)fetch(f).catch(()=>{})})}
 async function say(t,rate=.95){
   const parts=Array.isArray(t)?t:[t],tk=++sayTk;
   try{AUD.pause()}catch(e){}
   if('speechSynthesis' in window)speechSynthesis.cancel();
   const files=parts.map(clipFor);
+  prefetch(files);                           // 다음 조각을 미리 받아 두어 틈이 생기지 않게
   if(files.length&&files.every(Boolean)){
     for(const f of files){const ok=await playClip(f,tk);if(tk!==sayTk)return;if(!ok)return sayTTS(parts.join(' '),rate)}
     return;
@@ -445,7 +448,7 @@ function go(id){document.querySelectorAll('.screen').forEach(s=>s.classList.togg
 function setStatus(t){$('#status').textContent=t}
 function showLive(t){const el=$('#live');el.textContent=t;el.classList.add('on');fitSize(el,[...t].length,72)}
 function clearLive(){const el=$('#live');el.textContent='';el.classList.remove('on')}
-function homeReset(msg='마이크를 누르고 말해봐!'){clearLive();stopRec();speechSynthesis&&speechSynthesis.cancel();S.tk++;go('home');$('#mic').classList.remove('listening','hearing','processing');setStatus(msg)}
+function homeReset(msg='마이크를 누르고 말해봐!'){clearLive();stopRec();stopSay();S.tk++;go('home');$('#mic').classList.remove('listening','hearing','processing');setStatus(msg)}
 document.querySelectorAll('[data-home]').forEach(b=>b.onclick=()=>homeReset());
 $('#chips').innerHTML=['엄마','아빠','사과','나비','바나나','강아지'].map(w=>`<button class="chip">${w}</button>`).join('');
 $('#chips').onclick=e=>{if(e.target.classList.contains('chip'))startWrite(e.target.textContent)};
@@ -501,9 +504,10 @@ async function showConfirm(){
   const w=S.cands[S.ci],tk=++S.tk,first=S.ci===0;
   $('#cWord').textContent=w;fitSize($('#cWord'),[...w].length,260);
   $('#cQ').textContent=`‘${w}’${josa(w)} 말한 거 ${first?'맞니?':'야?'}`;
-  await say(first?[w,`${josa(w)} 말한 거, 맞니?`]:['그럼,',w,`${josa(w)} 말한 거야?`]);
+  const q=first?[w,`${josa(w)} 말한 거, 맞니?`]:['그럼,',w,`${josa(w)} 말한 거야?`];
+  if(S.firstAsk){S.firstAsk=false;q.push('맞으면 동그라미, 아니면 엑스를 눌러줘.')}
+  await say(q);
   if(tk!==S.tk||S.screen!=='confirm')return;
-  if(S.firstAsk){S.firstAsk=false;await say('맞으면 동그라미, 아니면 엑스를 눌러줘.',.92);if(tk!==S.tk||S.screen!=='confirm')return}
   if(!IOS)startRec(alts=>{                    // 말로 "응/아니" 대답도 받기 (아이패드는 마이크 충돌 방지를 위해 버튼만)
     if(!alts||tk!==S.tk||S.screen!=='confirm')return;
     const t=alts.join(' ');
@@ -512,7 +516,7 @@ async function showConfirm(){
   });
 }
 function answer(yes){
-  S.tk++;stopRec();speechSynthesis.cancel();
+  S.tk++;stopRec();stopSay();
   if(yes){startWrite(S.cands[S.ci]);return}
   S.ci++;
   if(S.ci>=S.cands.length){homeReset('다시 한 번 말해볼까요?');return}
