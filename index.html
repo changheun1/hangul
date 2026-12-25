@@ -328,8 +328,8 @@ const G={
  'ㅂ':[[[18,10],[18,90]],[[82,10],[82,90]],[[18,48],[82,48]],[[18,90],[82,90]]],
  'ㅅ':[[[50,10],[12,90]],[[33,46],[88,90]]],
  'ㅇ':[circle(50,50,40)],
- 'ㅈ':[[[10,12],[90,12]],[[52,12],[14,90]],[[35,46],[88,90]]],
- 'ㅊ':[[[36,6],[64,6]],[[8,28],[92,28]],[[52,28],[14,92]],[[34,58],[88,92]]],
+ 'ㅈ':[[[10,12],[82,12],[16,90]],[[49,50],[88,90]]],   // 가로획+긴 획을 한 번에, 그다음 오른쪽 짧은 획
+ 'ㅊ':[[[36,6],[64,6]],[[8,28],[84,28],[16,92]],[[50,60],[90,92]]],
  'ㅋ':[[[12,12],[88,12],[88,90]],[[12,50],[88,50]]],
  'ㅌ':[[[12,12],[88,12]],[[12,12],[12,88],[88,88]],[[12,50],[88,50]]],
  'ㅍ':[[[10,12],[90,12]],[[32,12],[32,90]],[[68,12],[68,90]],[[10,90],[90,90]]],
@@ -567,16 +567,21 @@ function go(id){document.querySelectorAll('.screen').forEach(s=>s.classList.togg
 function setStatus(t){$('#status').textContent=t}
 function showLive(t){const el=$('#live');el.textContent=t;el.classList.add('on');fitSize(el,[...t].length,72)}
 function clearLive(){const el=$('#live');el.textContent='';el.classList.remove('on')}
-function homeReset(msg='마이크를 누르고 말해봐!'){clearLive();stopRec();stopSay();releaseAudio(true);audioMode('auto');S.tk++;go('home');$('#mic').classList.remove('listening','hearing','processing');setStatus(msg)}
+function homeReset(msg='마이크를 누르고 말해봐!'){if(S.screen!=='home'&&typeof renderCards==='function')renderCards();clearLive();stopRec();stopSay();releaseAudio(true);audioMode('auto');S.tk++;go('home');$('#mic').classList.remove('listening','hearing','processing');setStatus(msg)}
 document.querySelectorAll('[data-home]').forEach(b=>b.onclick=()=>homeReset());
 /* ---- 낱말 카드: 그림을 눌러 그 낱말 쓰기 연습 ---- */
 const CARDS=[["오랑우탄", "🦧", 4], ["카멜레온", "🦎", 4], ["하이에나", "🐺", 4], ["침팬지", "🐵", 4], ["고릴라", "🦍", 4], ["플라밍고", "🦩", 4], ["펠리컨", "🐦", 4], ["개미핥기", "🐜", 4], ["오리너구리", "🦆", 4], ["아르마딜로", "🦔", 4], ["북극곰", "🐻‍❄️", 4], ["바다사자", "🦭", 4], ["장수풍뎅이", "🪲", 4], ["사마귀", "🦗", 4], ["잠자리", "🪰", 4], ["반딧불이", "✨", 4], ["하늘다람쥐", "🐿️", 4], ["두더지", "🐭", 4], ["쇠똥구리", "🪲", 4], ["불가사리", "⭐", 4], ["해파리", "🪼", 4], ["비행기", "✈️", 4], ["잠수함", "🚢", 4], ["굴착기", "🚜", 4], ["지게차", "🏗️", 4], ["롤러코스터", "🎢", 4], ["열기구", "🎈", 4], ["케이블카", "🚡", 4], ["인공위성", "🛰️", 4], ["불도저", "🚧", 4], ["견인차", "🚛", 4], ["놀이공원", "🎡", 4], ["컴퓨터", "💻", 4], ["텔레비전", "📺", 4], ["냉장고", "🧊", 4], ["세탁기", "🧺", 4], ["청소기", "🧹", 4], ["선풍기", "🌀", 4], ["손수건", "🧣", 4], ["크레파스", "🖍️", 4], ["지우개", "🧽", 4], ["색연필", "✏️", 4], ["도화지", "🎨", 4], ["사진기", "📷", 4], ["손목시계", "⌚", 4], ["비눗방울", "🫧", 4], ["줄넘기", "🪢", 4], ["물뿌리개", "🚿", 4], ["숟가락", "🥄", 4], ["젓가락", "🥢", 4], ["주전자", "🫖", 4], ["프라이팬", "🍳", 4], ["도시락", "🍱", 4], ["보온병", "🍼", 4], ["아이스크림", "🍦", 4], ["햄버거", "🍔", 4], ["토마토", "🍅", 4], ["옥수수", "🌽", 4], ["고구마", "🍠", 4], ["시금치", "🥬", 4], ["파프리카", "🫑", 4], ["아보카도", "🥑", 4], ["블루베리", "🫐", 4], ["김치찌개", "🍲", 4], ["떡볶이", "🌶️", 4], ["비빔밥", "🍚", 4], ["팥빙수", "🍧", 4], ["달걀말이", "🍳", 4], ["도서관", "📚", 4], ["박물관", "🏛️", 4], ["소방서", "🚒", 4], ["경찰서", "🚓", 4], ["놀이터", "🛝", 4], ["동물원", "🦁", 4], ["수족관", "🐠", 4], ["운동장", "🏟️", 4], ["미술관", "🖼️", 4], ["우체국", "📮", 4], ["은하수", "🌌", 4], ["북극성", "🌟", 4], ["코스모스", "🌸", 4], ["민들레", "🌼", 4], ["개나리", "🌼", 4], ["진달래", "🌺", 4], ["무궁화", "🌺", 4], ["소나무", "🌲", 4], ["단풍잎", "🍁", 4], ["눈사람", "⛄", 4], ["천둥번개", "⛈️", 4]];
-(function(){
+function renderCards(){
   const arr=CARDS.map(([w,e,l])=>({w,e,l}));
   for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]}   // 매번 다른 순서
   const html=arr.map(c=>`<button class="wcard" data-w="${c.w}"><span class="em">${c.e}</span><span class="wd">${c.w}</span></button>`).join('');
   $('#track').innerHTML=html+html;                  // 이어붙여서 끊김 없이 반복
-  $('#track').style.setProperty('--dur',(arr.length*148/45)+'s');   // 초당 약 45px
+  const dur=arr.length*148/45;
+  $('#track').style.setProperty('--dur',dur+'s');   // 초당 약 45px
+  $('#track').style.animationDelay=(-Math.random()*dur)+'s';   // 시작 위치도 매번 무작위
+}
+renderCards();
+(function(){
   const box=$('#cards');
   box.addEventListener('pointerdown',()=>box.classList.add('hold'));
   ['pointerup','pointercancel','pointerleave'].forEach(t=>box.addEventListener(t,()=>box.classList.remove('hold')));
@@ -709,8 +714,13 @@ const tplPx=i=>S.tpl[i];
 let FONT='"Apple SD Gothic Neo","Pretendard","Noto Sans KR",-apple-system,sans-serif';
 let GL=null;
 const newLayer=()=>{const c=document.createElement('canvas');c.width=cv.width;c.height=cv.height;return c};
+/* ㅈ ㅊ ㅋ 이 들어간 글자는 글꼴 대신 우리가 정한 획 모양으로 배경 글자를 직접 그림 (획 순서·연결이 한글 쓰기법과 같도록) */
+const CUSTK='ㅈㅊㅋ';
+function isCustom(ch){if(!isSyl(ch))return CUSTK.includes(ch);const {cho,jong}=decomp(ch);return [...keysOf(cho),...(jong?keysOf(jong):[])].some(k=>CUSTK.includes(k))}
 function glyphLayer(ch,color){
   const c=newLayer(),x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);
+  if(GL&&GL.custom){x.strokeStyle=color;x.lineWidth=SZ*.075;x.lineCap='round';x.lineJoin='round';
+    buildStrokes(ch).forEach(st=>{x.beginPath();st.map(px).forEach(([a,b],i)=>i?x.lineTo(a,b):x.moveTo(a,b));x.stroke()});return c}
   x.font=`500 ${SZ*.8}px ${FONT}`;x.textAlign='center';x.textBaseline='middle';x.fillStyle=color;x.fillText(ch,OX+SZ/2,OY+SZ/2);return c;
 }
 function inkBox(c){
@@ -932,8 +942,10 @@ function cutKieuk(ch){
 }
 function prepare(){
   const ch=S.syls[S.idx],n=S.strokes.length;
-  GL={dark:glyphLayer(ch,'#2b2b3a'),gray:glyphLayer(ch,'#e9e3d7'),orange:glyphLayer(ch,'#ffc9b6')};
+  const cust=isCustom(ch);GL={custom:cust};
+  GL={custom:cust,dark:glyphLayer(ch,'#2b2b3a'),gray:glyphLayer(ch,'#e9e3d7'),orange:glyphLayer(ch,'#ffc9b6')};
   const raw=S.strokes.map(st=>st.map(px));S.tpl=raw;
+  if(cust){GL.bb=inkBox(GL.dark);GL.lab=null;GL.gids=null;S.full=S.si>=n;S.fullT=0;return}
   const bb=inkBox(GL.dark);GL.bb=bb;
   if(bb&&raw.length){
     let a=[1e9,1e9,-1e9,-1e9];raw.forEach(st=>st.forEach(([x,y])=>{a[0]=Math.min(a[0],x);a[1]=Math.min(a[1],y);a[2]=Math.max(a[2],x);a[3]=Math.max(a[3],y)}));
