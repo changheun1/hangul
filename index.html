@@ -60,6 +60,13 @@ h1{font-size:clamp(28px,5vw,52px);margin:0 0 28px;text-align:center}
 #mic.hearing svg{animation:bounce .5s ease-in-out infinite alternate}
 @keyframes talk{to{transform:scale(1.07);box-shadow:0 22px 56px rgba(255,94,126,.6)}}
 @keyframes bounce{to{transform:scale(1.14)}}
+/* 듣지 않는 중(대기): 차분하게 거의 멈춘 모습 → 누르면 생기 있게 */
+#mic .fill{transition:filter .5s}
+#mic:not(.listening):not(.hearing):not(.processing) .fill{filter:saturate(.55) brightness(1.06)}
+#mic:not(.listening):not(.hearing):not(.processing) .blob{animation-play-state:paused}
+#mic:not(.listening):not(.hearing):not(.processing){animation:idle 4.5s ease-in-out infinite}
+#mic:active,#mic.listening,#mic.hearing,#mic.processing{animation-play-state:running}
+@keyframes idle{50%{transform:scale(1.025)}}
 /* 처리 중: 소리 듣기를 마치고 글자를 정리하는 모습 (물결 대신 빙글빙글 도는 고리) */
 #mic.processing{transform:scale(.93);box-shadow:0 12px 28px rgba(255,94,126,.25);transition:transform .3s,box-shadow .3s}
 #mic.processing .flow{animation-duration:9s}
