@@ -60,7 +60,18 @@ h1{font-size:clamp(28px,5vw,52px);margin:0 0 28px;text-align:center}
 #mic.hearing svg{animation:bounce .5s ease-in-out infinite alternate}
 @keyframes talk{to{transform:scale(1.07);box-shadow:0 22px 56px rgba(255,94,126,.6)}}
 @keyframes bounce{to{transform:scale(1.14)}}
-#status{margin-top:28px;font-size:clamp(22px,3.4vw,34px);min-height:44px;text-align:center}
+/* 처리 중: 소리 듣기를 마치고 글자를 정리하는 모습 (물결 대신 빙글빙글 도는 고리) */
+#mic.processing{transform:scale(.93);box-shadow:0 12px 28px rgba(255,94,126,.25);transition:transform .3s,box-shadow .3s}
+#mic.processing .flow{animation-duration:9s}
+#mic.processing svg{animation:thinking 1.2s ease-in-out infinite}
+#mic.processing::before{opacity:1;inset:-14px;border:6px solid rgba(255,94,126,.18);border-top-color:#ff5e7e;border-right-color:#ff9a6b;animation:spinr .85s linear infinite}
+#mic.processing::after{display:none}
+@keyframes spinr{to{transform:rotate(360deg)}}
+@keyframes thinking{50%{opacity:.55;transform:scale(.92)}}
+#live{margin-top:22px;min-height:1.3em;max-width:92vw;text-align:center;font-weight:800;line-height:1.25;color:var(--ink);font-size:clamp(34px,7vw,72px);word-break:keep-all}
+#live.on::after{content:'';display:inline-block;width:.07em;height:.95em;margin-left:.12em;vertical-align:-.1em;background:var(--accent);animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+#status{margin-top:14px;font-size:clamp(22px,3.4vw,34px);min-height:44px;text-align:center}
 .chips{margin-top:26px;display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:720px}
 .chip{background:#fff;border-radius:20px;padding:10px 18px;font-size:22px;box-shadow:0 3px 0 #e8d9b0}
 .small{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 14px);right:18px;background:#fff;border-radius:14px;padding:10px 16px;font-size:18px;box-shadow:0 3px 0 #e8d9b0;opacity:.85}
@@ -100,6 +111,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 <section id="home" class="screen on">
   <h1>어떤 글자를 쓰고 싶어?</h1>
   <button id="mic" aria-label="말하기"><span class="fill"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i><i class="blob b4"></i><i class="flow"></i></span><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="#fff"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg></button>
+  <div id="live" aria-live="polite"></div>
   <div id="status">마이크를 누르고 말해봐!</div>
   <div class="chips" id="chips"></div>
   <button class="small" id="typeBtn">⌨️ 글자 직접 입력</button>
@@ -288,17 +300,25 @@ function sayTTS(t,rate=.95){
 }
 let rec=null;
 function stopRec(){if(rec){try{rec.onresult=rec.onend=rec.onerror=rec.onspeechstart=rec.onspeechend=rec.onsoundend=null;rec.abort()}catch(e){}rec=null}}
-function startRec(cb,onVoice,onInterim){
-  stopRec();
+let recFinish=null;   // 지금까지 들은 말로 마무리 (성공하면 true)
+function startRec(cb,onVoice,onInterim,opts={}){
+  stopRec();recFinish=null;
   if(!SR){cb(null,'unsupported');return}
-  const r=new SR();rec=r;r.lang='ko-KR';r.interimResults=true;r.maxAlternatives=5;r.continuous=false;
-  let got=false,last=null;
-  const fin=(a,err)=>{if(got)return;got=true;cb(a,err)};
+  const r=new SR();rec=r;r.lang='ko-KR';r.interimResults=true;r.maxAlternatives=5;r.continuous=!!opts.continuous;
+  let got=false,last=null,timer=null,cap=null;
+  const fin=(a,err)=>{if(got)return;got=true;clearTimeout(timer);clearTimeout(cap);recFinish=null;try{r.onend=r.onerror=r.onresult=null;r.stop()}catch(e){}if(rec===r)rec=null;
+    if(a&&opts.onFinishing){opts.onFinishing();setTimeout(()=>cb(a,err),700)}else cb(a,err)};
+  if(opts.continuous){recFinish=()=>{if(last){fin(last);return true}return false};cap=setTimeout(()=>{last?fin(last):fin(null,'nospeech')},20000)}
   if(onVoice){r.onspeechstart=()=>onVoice(true);r.onspeechend=()=>onVoice(false);r.onsoundend=()=>onVoice(false)}
-  r.onresult=e=>{                              // 말하는 중간 결과도 계속 받아 둠 (버튼을 일찍 눌러도 쓸 수 있게)
-    const res=e.results[e.results.length-1],a=[];for(let i=0;i<res.length;i++)a.push(res[i].transcript);
-    if(a.join('').trim())last=a;
-    if(res.isFinal)fin(a);else if(onInterim&&a[0])onInterim(a[0]);
+  r.onresult=e=>{
+    // 지금까지의 전체 문장 + 마지막 결과의 다른 후보들
+    const all=[];for(let i=0;i<e.results.length;i++)all.push(e.results[i][0].transcript.trim());
+    const res=e.results[e.results.length-1],alts=[];for(let i=0;i<res.length;i++)alts.push(res[i].transcript);
+    const full=all.join(' ').trim();if(!full)return;
+    last=[full,...alts.filter(a=>a.trim()!==full)];
+    if(onInterim)onInterim(full);
+    if(opts.continuous){clearTimeout(timer);timer=setTimeout(()=>fin(last),opts.silenceMs||1700)}   // 말이 잠깐 멈추면 마무리
+    else if(res.isFinal)fin(last);
   };
   r.onerror=e=>{if(last&&e.error!=='not-allowed'&&e.error!=='service-not-allowed')fin(last);else fin(null,e.error)};
   r.onend=()=>{if(last)fin(last);else fin(null,'nospeech')};
@@ -321,7 +341,9 @@ const S={screen:'home',cands:[],ci:0,tk:0,word:'',idx:0,strokes:[],si:0,fails:0,
 let stars=+localStorage.getItem('stars')||0;$('#stars').textContent=stars;
 function go(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id));S.screen=id;if(id!=='confirm'&&id!=='home')stopRec();}
 function setStatus(t){$('#status').textContent=t}
-function homeReset(msg='마이크를 누르고 말해봐!'){stopRec();speechSynthesis&&speechSynthesis.cancel();S.tk++;go('home');$('#mic').classList.remove('listening');setStatus(msg)}
+function showLive(t){const el=$('#live');el.textContent=t;el.classList.add('on');fitSize(el,[...t].length,72)}
+function clearLive(){const el=$('#live');el.textContent='';el.classList.remove('on')}
+function homeReset(msg='마이크를 누르고 말해봐!'){clearLive();stopRec();speechSynthesis&&speechSynthesis.cancel();S.tk++;go('home');$('#mic').classList.remove('listening','hearing','processing');setStatus(msg)}
 document.querySelectorAll('[data-home]').forEach(b=>b.onclick=()=>homeReset());
 $('#chips').innerHTML=['엄마','아빠','사과','나비','바나나','강아지'].map(w=>`<button class="chip">${w}</button>`).join('');
 $('#chips').onclick=e=>{if(e.target.classList.contains('chip'))startWrite(e.target.textContent)};
@@ -334,22 +356,22 @@ $('#mic').addEventListener('pointerdown',e=>{
 });
 /* ---- 1) 듣기 ---- */
 $('#mic').onclick=()=>{
-  if(S.screen!=='home')return;
+  if(S.screen!=='home'||$('#mic').classList.contains('processing'))return;
   if($('#mic').classList.contains('listening')){          // 듣는 중에 한 번 더 누르면 "여기까지"로 마무리 → 바로 확인 단계로
-    setStatus('잘 들었어요! 정리하는 중…');
-    if(rec){try{rec.stop()}catch(e){stopRec();$('#mic').classList.remove('listening','hearing');setStatus('마이크를 누르고 말해봐!')}}
-    return}
+    if(recFinish&&recFinish())return;
+    setStatus('아직 말소리를 못 들었어요. 말하고 눌러주세요!');return}
   unlockAudio();say('');                     // iOS: 사용자 터치 안에서 음성 출력 잠금 해제
   if(!SR){setStatus('이 브라우저는 음성 인식을 지원하지 않아요. Chrome이나 Safari로 열어주세요.');return}
-  S.interim=false;$('#mic').classList.add('listening');setStatus('듣고 있어요… 말해보세요!');
+  S.interim=false;clearLive();$('#mic').classList.add('listening');setStatus('듣고 있어요… 말해보세요!');
   startRec((alts,err)=>{
-    $('#mic').classList.remove('listening','hearing');
+    $('#mic').classList.remove('listening','hearing','processing');
+    if(!alts)clearLive();
     if(!alts){
       if(err==='not-allowed'||err==='service-not-allowed'){setStatus('마이크를 허용해 주세요. 주소창 맨 왼쪽의 ⓘ 또는 설정 아이콘을 누르고 마이크를 ‘허용’으로 바꿔주세요.');return}
       setStatus('잘 못 들었어요. 다시 눌러볼까요?');say('어, 잘 못 들었어. 다시 한 번 말해줄래?');return;
     }
     handleHeard(alts);
-  },v=>{$('#mic').classList.toggle('hearing',v);if($('#mic').classList.contains('listening')&&!S.interim)setStatus(v?'소리가 들려요! 계속 말해보세요':'듣고 있어요… 말해보세요!')},t=>{S.interim=true;setStatus('“'+t+'”')});
+  },v=>{$('#mic').classList.toggle('hearing',v);if($('#mic').classList.contains('listening')&&!S.interim)setStatus(v?'소리가 들려요! 계속 말해보세요':'듣고 있어요… 말해보세요!')},t=>{S.interim=true;showLive(t)},{continuous:true,onFinishing:()=>{$('#mic').classList.remove('listening','hearing');$('#mic').classList.add('processing');setStatus('잘 들었어요! 정리하는 중…')}});
 };
 function handleHeard(alts){
   const c=[];alts.forEach(a=>{const w=clean(a);if(w&&!c.includes(w))c.push(w)});
