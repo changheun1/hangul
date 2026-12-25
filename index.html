@@ -288,16 +288,21 @@ function sayTTS(t,rate=.95){
 }
 let rec=null;
 function stopRec(){if(rec){try{rec.onresult=rec.onend=rec.onerror=rec.onspeechstart=rec.onspeechend=rec.onsoundend=null;rec.abort()}catch(e){}rec=null}}
-function startRec(cb,onVoice){
+function startRec(cb,onVoice,onInterim){
   stopRec();
   if(!SR){cb(null,'unsupported');return}
-  const r=new SR();rec=r;r.lang='ko-KR';r.interimResults=false;r.maxAlternatives=5;r.continuous=false;
-  let got=false;
+  const r=new SR();rec=r;r.lang='ko-KR';r.interimResults=true;r.maxAlternatives=5;r.continuous=false;
+  let got=false,last=null;
+  const fin=(a,err)=>{if(got)return;got=true;cb(a,err)};
   if(onVoice){r.onspeechstart=()=>onVoice(true);r.onspeechend=()=>onVoice(false);r.onsoundend=()=>onVoice(false)}
-  r.onresult=e=>{got=true;const res=e.results[0],a=[];for(let i=0;i<res.length;i++)a.push(res[i].transcript);cb(a)};
-  r.onerror=e=>{if(!got){got=true;cb(null,e.error)}};
-  r.onend=()=>{if(!got){got=true;cb(null,'nospeech')}};
-  try{r.start()}catch(e){cb(null,'start')}
+  r.onresult=e=>{                              // 말하는 중간 결과도 계속 받아 둠 (버튼을 일찍 눌러도 쓸 수 있게)
+    const res=e.results[e.results.length-1],a=[];for(let i=0;i<res.length;i++)a.push(res[i].transcript);
+    if(a.join('').trim())last=a;
+    if(res.isFinal)fin(a);else if(onInterim&&a[0])onInterim(a[0]);
+  };
+  r.onerror=e=>{if(last&&e.error!=='not-allowed'&&e.error!=='service-not-allowed')fin(last);else fin(null,e.error)};
+  r.onend=()=>{if(last)fin(last);else fin(null,'nospeech')};
+  try{r.start()}catch(e){fin(null,'start')}
 }
 let ac;
 function chime(ok=true){
@@ -336,7 +341,7 @@ $('#mic').onclick=()=>{
     return}
   unlockAudio();say('');                     // iOS: 사용자 터치 안에서 음성 출력 잠금 해제
   if(!SR){setStatus('이 브라우저는 음성 인식을 지원하지 않아요. Chrome이나 Safari로 열어주세요.');return}
-  $('#mic').classList.add('listening');setStatus('듣고 있어요… 말해보세요!');
+  S.interim=false;$('#mic').classList.add('listening');setStatus('듣고 있어요… 말해보세요!');
   startRec((alts,err)=>{
     $('#mic').classList.remove('listening','hearing');
     if(!alts){
@@ -344,7 +349,7 @@ $('#mic').onclick=()=>{
       setStatus('잘 못 들었어요. 다시 눌러볼까요?');say('어, 잘 못 들었어. 다시 한 번 말해줄래?');return;
     }
     handleHeard(alts);
-  },v=>{$('#mic').classList.toggle('hearing',v);if($('#mic').classList.contains('listening'))setStatus(v?'소리가 들려요! 계속 말해보세요':'듣고 있어요… 말해보세요!')});
+  },v=>{$('#mic').classList.toggle('hearing',v);if($('#mic').classList.contains('listening')&&!S.interim)setStatus(v?'소리가 들려요! 계속 말해보세요':'듣고 있어요… 말해보세요!')},t=>{S.interim=true;setStatus('“'+t+'”')});
 };
 function handleHeard(alts){
   const c=[];alts.forEach(a=>{const w=clean(a);if(w&&!c.includes(w))c.push(w)});
