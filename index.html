@@ -49,6 +49,17 @@ h1{font-size:clamp(28px,5vw,52px);margin:0 0 28px;text-align:center}
 #mic:active::before,#mic:active::after,#mic.listening::before,#mic.listening::after{border-color:rgba(255,94,126,.5);animation:ring 1.6s ease-out infinite}
 #mic:active::after,#mic.listening::after{animation-delay:.8s}
 @keyframes ring{0%{opacity:.9;transform:scale(1)}100%{opacity:0;transform:scale(1.6)}}
+/* 듣는 중(조용함) vs 소리가 들리는 중(활발함) */
+#mic.listening .flow{animation-duration:5s}
+#mic.listening::before,#mic.listening::after{animation-duration:2.8s;border-width:2px;border-color:rgba(255,94,126,.3)}
+#mic.listening::after{animation-delay:1.4s}
+#mic.hearing{animation:talk .5s ease-in-out infinite alternate}
+#mic.hearing .flow{animation-duration:1.4s}
+#mic.hearing::before,#mic.hearing::after{animation-duration:.95s;border-width:5px;border-color:rgba(255,94,126,.75)}
+#mic.hearing::after{animation-delay:.47s}
+#mic.hearing svg{animation:bounce .5s ease-in-out infinite alternate}
+@keyframes talk{to{transform:scale(1.07);box-shadow:0 22px 56px rgba(255,94,126,.6)}}
+@keyframes bounce{to{transform:scale(1.14)}}
 #status{margin-top:28px;font-size:clamp(22px,3.4vw,34px);min-height:44px;text-align:center}
 .chips{margin-top:26px;display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:720px}
 .chip{background:#fff;border-radius:20px;padding:10px 18px;font-size:22px;box-shadow:0 3px 0 #e8d9b0}
@@ -251,12 +262,13 @@ function say(t,rate=.95){
   });
 }
 let rec=null;
-function stopRec(){if(rec){try{rec.onresult=rec.onend=rec.onerror=null;rec.abort()}catch(e){}rec=null}}
-function startRec(cb){
+function stopRec(){if(rec){try{rec.onresult=rec.onend=rec.onerror=rec.onspeechstart=rec.onspeechend=rec.onsoundend=null;rec.abort()}catch(e){}rec=null}}
+function startRec(cb,onVoice){
   stopRec();
   if(!SR){cb(null,'unsupported');return}
   const r=new SR();rec=r;r.lang='ko-KR';r.interimResults=false;r.maxAlternatives=5;r.continuous=false;
   let got=false;
+  if(onVoice){r.onspeechstart=()=>onVoice(true);r.onspeechend=()=>onVoice(false);r.onsoundend=()=>onVoice(false)}
   r.onresult=e=>{got=true;const res=e.results[0],a=[];for(let i=0;i<res.length;i++)a.push(res[i].transcript);cb(a)};
   r.onerror=e=>{if(!got){got=true;cb(null,e.error)}};
   r.onend=()=>{if(!got){got=true;cb(null,'nospeech')}};
@@ -294,18 +306,18 @@ $('#mic').addEventListener('pointerdown',e=>{
 $('#mic').onclick=()=>{
   if(S.screen!=='home')return;
   if($('#mic').classList.contains('listening')){          // 듣는 중에 한 번 더 누르면 멈춤
-    stopRec();$('#mic').classList.remove('listening');setStatus('멈췄어요. 다시 누르면 들을게요!');return}
+    stopRec();$('#mic').classList.remove('listening','hearing');setStatus('멈췄어요. 다시 누르면 들을게요!');return}
   say('');                                   // iOS: 사용자 터치 안에서 음성 출력 잠금 해제
   if(!SR){setStatus('이 브라우저는 음성 인식을 지원하지 않아요. Chrome이나 Safari로 열어주세요.');return}
   $('#mic').classList.add('listening');setStatus('듣고 있어요… 말해보세요!');
   startRec((alts,err)=>{
-    $('#mic').classList.remove('listening');
+    $('#mic').classList.remove('listening','hearing');
     if(!alts){
       if(err==='not-allowed'||err==='service-not-allowed'){setStatus('마이크를 허용해 주세요. 주소창 맨 왼쪽의 ⓘ 또는 설정 아이콘을 누르고 마이크를 ‘허용’으로 바꿔주세요.');return}
       setStatus('잘 못 들었어요. 다시 눌러볼까요?');say('어, 잘 못 들었어. 다시 한 번 말해줄래?');return;
     }
     handleHeard(alts);
-  });
+  },v=>{$('#mic').classList.toggle('hearing',v);if($('#mic').classList.contains('listening'))setStatus(v?'소리가 들려요! 계속 말해보세요':'듣고 있어요… 말해보세요!')});
 };
 function handleHeard(alts){
   const c=[];alts.forEach(a=>{const w=clean(a);if(w&&!c.includes(w))c.push(w)});
