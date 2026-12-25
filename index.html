@@ -716,7 +716,8 @@ let GL=null;
 const newLayer=()=>{const c=document.createElement('canvas');c.width=cv.width;c.height=cv.height;return c};
 /* ㅈ ㅊ ㅋ 이 들어간 글자는 글꼴 대신 우리가 정한 획 모양으로 배경 글자를 직접 그림 (획 순서·연결이 한글 쓰기법과 같도록) */
 const CUSTK='ㅈㅊㅋ';
-function isCustom(ch){if(!isSyl(ch))return CUSTK.includes(ch);const {cho,jong}=decomp(ch);return [...keysOf(cho),...(jong?keysOf(jong):[])].some(k=>CUSTK.includes(k))}
+function isCustom(ch){return true;   // 모든 글자를 반듯한 획(직선·직각)으로 직접 그림
+  if(!isSyl(ch))return CUSTK.includes(ch);const {cho,jong}=decomp(ch);return [...keysOf(cho),...(jong?keysOf(jong):[])].some(k=>CUSTK.includes(k))}
 function glyphLayer(ch,color){
   const c=newLayer(),x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);
   if(GL&&GL.custom){x.strokeStyle=color;x.lineWidth=SZ*.075;x.lineCap='round';x.lineJoin='round';
