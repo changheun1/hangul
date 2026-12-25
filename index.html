@@ -135,6 +135,14 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 .big button.p{background:linear-gradient(135deg,#ff9a6b,#ff5e7e);color:#fff;box-shadow:0 8px 20px rgba(255,94,126,.35)}
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:20}
 #modal.on{display:flex}
+#cropper{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:30}
+#cropper.on{display:flex}
+#cropper .cbox{background:#fff;border-radius:24px;padding:20px;width:min(94vw,520px);text-align:center}
+#cropCv{position:static;inset:auto;width:min(80vw,420px);height:min(80vw,420px);border-radius:16px;touch-action:none;cursor:grab}
+#cropZoom{width:min(80vw,420px);margin-top:10px}
+#tick{display:flex;gap:6px;align-items:center;margin:2px 0 10px;font-size:clamp(18px,2.6vw,24px);color:#6a5f55}
+#tick i{font-style:normal;font-size:1.5em;filter:grayscale(1);opacity:.35}#tick i.on{filter:none;opacity:1}
+#gameBtn:disabled{background:rgba(255,255,255,.7);color:#a89d90;box-shadow:none}
 #modal .box{background:#fff;border-radius:24px;padding:28px;width:min(90vw,520px);text-align:center}
 #modal input{font-size:40px;width:100%;padding:12px;border:3px solid #ddd;border-radius:14px;text-align:center;-webkit-user-select:text;user-select:text}
 #modal .big{margin-top:18px}
@@ -241,6 +249,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
   <canvas id="dChick"></canvas>
   <div class="cinfo"><b id="dName"></b><div class="cbar"><i id="dBar"></i></div><span id="dNext"></span></div>
   <div id="dUp" class="cup"></div>
+  <div id="tick"></div>
   <div class="big">
     <button id="gameBtn" class="p">🎮 게임하기</button>
     <button id="againBtn">한 번 더</button>
@@ -266,12 +275,22 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
   </div></div>
 </section>
 
+<div id="cropper"><div class="cbox">
+  <div style="font-size:22px;font-weight:700;margin-bottom:8px">얼굴이 동그라미 안에 들어오게 맞춰요</div>
+  <canvas id="cropCv" width="640" height="640"></canvas>
+  <input id="cropZoom" type="range" min=".5" max="4" step=".01" value="1">
+  <div class="big" style="margin-top:12px"><button id="cropCancel">취소</button><button id="cropOk" class="p">이 얼굴로 정하기</button></div>
+</div></div>
+
 <div id="modal"><div class="box">
   <div style="font-size:24px;margin-bottom:12px">쓸 글자나 단어를 입력하세요</div>
   <input id="typed" maxlength="6" autocomplete="off" autocorrect="off" placeholder="예) 가방">
   <div style="margin-top:14px;font-size:18px;text-align:left">첫 화면 배경 사진 <span style="font-size:14px;color:#888">(이 기기 안에만 저장돼요)</span>
     <div class="big" style="margin-top:8px"><button id="bgPick" style="padding:10px 20px;font-size:18px">사진 고르기</button><button id="bgClear" style="padding:10px 20px;font-size:18px">기본 배경</button></div>
     <input id="bgFile" type="file" accept="image/*" hidden></div>
+  <div style="margin-top:14px;font-size:18px;text-align:left">내 캐릭터 얼굴 사진 <span style="font-size:14px;color:#888">(이 기기 안에만 저장돼요)</span>
+    <div class="big" style="margin-top:8px"><button id="facePick" style="padding:10px 20px;font-size:18px">얼굴 사진 고르기</button><button id="faceClear" style="padding:10px 20px;font-size:18px">병아리로</button></div>
+    <input id="faceFile" type="file" accept="image/*" hidden></div>
   <label style="display:block;margin-top:16px;font-size:18px;text-align:left">맞춤법 교정 Gemini 키 <span style="font-size:14px;color:#888">(이 기기 안에만 저장, 비우면 사용 안 함)</span><input id="gkey" type="password" autocomplete="off" placeholder="비워 두면 교정 없이 들은 그대로" style="font-size:18px;width:100%;padding:8px;border-radius:10px;border:1px solid #ddd;margin-top:6px;box-sizing:border-box"></label>
   <label style="display:block;margin-top:16px;font-size:18px;text-align:left">목소리 <select id="voiceSel" style="font-size:18px;width:100%;padding:8px;border-radius:12px;margin-top:6px"></select></label>
   <div class="big"><button id="typeCancel">취소</button><button id="typeOk" class="p">시작</button></div>
@@ -960,7 +979,7 @@ function sylFinished(){
     if(nx>=0){S.idx=nx;loadSyl()}
     else{
       S.idx=L;renderProg();stars++;localStorage.setItem('stars',stars);$('#stars').textContent=stars;
-      $('#dWord').textContent=S.word;fitSize($('#dWord'),[...S.word].length,170);chickInfo('d');go('done');pop('🎉');
+      $('#dWord').textContent=S.word;fitSize($('#dWord'),[...S.word].length,170);chickInfo('d');tickets=Math.min(5,tickets+1);localStorage.setItem('tickets',tickets);tickUI();go('done');pop('🎉');
     }
   },last?2200:900);
 }
@@ -1081,13 +1100,18 @@ function drawChick(c,x,y,s,st,t,face=1,mood=0){
   if(st===4){c.fillStyle='#fff6b0';for(let i=0;i<5;i++){const a=t/700+i*1.26,r=s*(1.15+.1*Math.sin(t/300+i)),px=Math.cos(a)*r,py=by-s*.2+Math.sin(a)*r*.8,k=s*.1*(.6+.4*Math.sin(t/200+i*2));c.beginPath();c.moveTo(px,py-k*1.6);c.lineTo(px+k*.4,py-k*.4);c.lineTo(px+k*1.6,py);c.lineTo(px+k*.4,py+k*.4);c.lineTo(px,py+k*1.6);c.lineTo(px-k*.4,py+k*.4);c.lineTo(px-k*1.6,py);c.lineTo(px-k*.4,py-k*.4);c.closePath();c.fill()}}
   c.restore();
 }
+let tickets=+localStorage.getItem('tickets')||0;      // 게임 별 모음: 낱말 하나 쓸 때마다 1개, 5개면 게임 한 판
+function tickUI(){
+  $('#tick').innerHTML=Array.from({length:5},(_,i)=>`<i class="${i<tickets?'on':''}">⭐</i>`).join('')+`<span>${tickets>=5?'게임 할 수 있어요!':`게임까지 ${5-tickets}개`}</span>`;
+  const b=$('#gameBtn');b.disabled=tickets<5;b.textContent=tickets>=5?'🎮 게임하기':'🎮 별 5개가 되면!';
+}
 function chickInfo(prefix){
   const st=stageOf(stars),nx=CST[st+1],prev=+(localStorage.getItem('cstage')||0),up=st>prev;
-  $('#'+prefix+'Name').textContent=CNAME[st];
+  $('#'+prefix+'Name').textContent=nm(st);
   $('#'+prefix+'Bar').style.width=(nx?Math.min(100,Math.round((stars-CST[st])/(nx-CST[st])*100)):100)+'%';
   $('#'+prefix+'Next').textContent=nx?`다음 성장까지 ⭐ ${nx-stars}개`:'가장 멋진 모습이에요!';
   $('#'+prefix+'Up').style.display=up?'block':'none';
-  if(up){$('#'+prefix+'Up').textContent=`🎉 자랐어요! 이제 ${CNAME[st]}!`;localStorage.setItem('cstage',st)}
+  if(up){$('#'+prefix+'Up').textContent=`🎉 자랐어요! 이제 ${nm(st)}!`;localStorage.setItem('cstage',st)}
   else if(!localStorage.getItem('cstage'))localStorage.setItem('cstage',st);
 }
 /* ---- 무한 계단 ---- */
@@ -1128,7 +1152,7 @@ $('#gTurn').addEventListener('pointerdown',e=>{e.preventDefault();gpress(true)})
 addEventListener('keydown',e=>{if(S.screen!=='game')return;if(e.key==='ArrowUp'||e.key==='z')gpress(false);if(e.key==='ArrowDown'||e.key==='x')gpress(true)});
 $('#gAgain').onclick=gameStart;
 $('#gNew').onclick=()=>homeReset();
-$('#gameBtn').onclick=()=>{go('game');gameStart()};
+$('#gameBtn').onclick=()=>{if(tickets<5)return;tickets-=5;localStorage.setItem('tickets',tickets);go('game');gameStart()};
 new ResizeObserver(()=>{if(S.screen==='game')gfit()}).observe(gc);
 function heart(c,x,y,r,on){c.save();c.translate(x,y);c.fillStyle=on?'#ff5e7e':'rgba(120,90,60,.18)';c.beginPath();c.moveTo(0,r*.9);c.bezierCurveTo(-r*1.6,-r*.1,-r*.7,-r*1.2,0,-r*.4);c.bezierCurveTo(r*.7,-r*1.2,r*1.6,-r*.1,0,r*.9);c.fill();c.restore()}
 function gdraw(now){
@@ -1158,7 +1182,7 @@ function gdraw(now){
   }
   // 병아리
   const s=ux*.5,xx=W/2+(px-GM.cx)*ux,yy=Y(pi)-uy*.35-jump-s*.98+uy*.0;
-  drawChick(c,xx,yy+(GM.over&&GM.hearts<=0?0:0),s,stageOf(stars),now,GM.f,GM.over&&GM.hearts<=0?2:GM.mood);
+  drawChar(c,xx,yy,s,stageOf(stars),now,GM.f,GM.over&&GM.hearts<=0?2:GM.mood);
   c.restore();
   if(GM.flash>0){c.fillStyle=`rgba(255,80,100,${GM.flash*.28})`;c.fillRect(0,0,W,H)}
   // HUD
@@ -1171,11 +1195,97 @@ function gdraw(now){
 function gfx(now){
   requestAnimationFrame(gfx);
   if(S.screen==='game')gdraw(now);
-  if(S.screen==='done'){const k=$('#dChick'),r=k.getBoundingClientRect();if(r.width){const d=window.devicePixelRatio||1;if(k.width!==Math.round(r.width*d)){k.width=Math.round(r.width*d);k.height=Math.round(r.height*d)}const c=k.getContext('2d');c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,r.width,r.height);const s=Math.min(r.width,r.height)*.4;drawChick(c,r.width/2,r.height/2-s*.1,s,stageOf(stars),now,1,1)}}
-  if(S.screen==='game'&&GM.over&&$('#gOver').classList.contains('on')){const k=$('#oChick'),r=k.getBoundingClientRect();if(r.width){const d=window.devicePixelRatio||1;if(k.width!==Math.round(r.width*d)){k.width=Math.round(r.width*d);k.height=Math.round(r.height*d)}const c=k.getContext('2d');c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,r.width,r.height);const s=Math.min(r.width,r.height)*.4;drawChick(c,r.width/2,r.height/2-s*.1,s,stageOf(stars),now,1,GM.score>=8?1:0)}}
+  if(S.screen==='done'){const k=$('#dChick'),r=k.getBoundingClientRect();if(r.width){const d=window.devicePixelRatio||1;if(k.width!==Math.round(r.width*d)){k.width=Math.round(r.width*d);k.height=Math.round(r.height*d)}const c=k.getContext('2d');c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,r.width,r.height);const s=Math.min(r.width,r.height)*.4;drawChar(c,r.width/2,r.height/2-s*.1,s,stageOf(stars),now,1,1)}}
+  if(S.screen==='game'&&GM.over&&$('#gOver').classList.contains('on')){const k=$('#oChick'),r=k.getBoundingClientRect();if(r.width){const d=window.devicePixelRatio||1;if(k.width!==Math.round(r.width*d)){k.width=Math.round(r.width*d);k.height=Math.round(r.height*d)}const c=k.getContext('2d');c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,r.width,r.height);const s=Math.min(r.width,r.height)*.4;drawChar(c,r.width/2,r.height/2-s*.1,s,stageOf(stars),now,1,GM.score>=8?1:0)}}
 }
 requestAnimationFrame(gfx);
+/* ---- 내 캐릭터: 아이 얼굴 사진(이 기기 안에만 저장, 서버·GitHub에 올라가지 않음) + 그려진 공주 몸 ---- */
+const FACE=new Image();FACE.ok=false;FACE.onload=()=>{FACE.ok=true};
+function loadFace(){const u=localStorage.getItem('face');FACE.ok=false;if(u)FACE.src=u}
+loadFace();
+const HNAME=['꼬마 공주','리본 공주','티아라 공주','망토 공주','황금 여왕'];
+const nm=i=>FACE.ok?HNAME[i]:CNAME[i];
+function drawHero(c,x,y,s,st,t,face=1,mood=0){
+  const k=[.82,.87,.92,.96,1][st]*.74,s0=s;s=s0*k;y+=(s0-s)*.98;
+  const bob=Math.sin(t/260)*s*.025,sway=Math.sin(t/300)*.08;
+  c.save();c.translate(x,y);c.lineCap=c.lineJoin='round';
+  const lw=Math.max(2,s*.045);
+  c.fillStyle='rgba(60,40,10,.13)';c.beginPath();c.ellipse(0,s*.98,s*.62,s*.12,0,0,7);c.fill();
+  c.save();c.scale(face,1);c.translate(0,bob);
+  // 망토
+  if(st>=3){c.fillStyle=st===4?'#e8a317':'#e0383e';c.strokeStyle='rgba(0,0,0,.15)';c.lineWidth=lw*.6;c.beginPath();c.moveTo(-s*.3,s*.12);c.quadraticCurveTo(-s*.75,s*.5,-s*.62,s*.92);c.lineTo(-s*.1,s*.86);c.closePath();c.fill();c.stroke()}
+  // 신발·다리
+  c.fillStyle='#8a4b2a';[-.17,.17].forEach(o=>{c.beginPath();c.ellipse(o*s,s*.95,s*.13,s*.065,0,0,7);c.fill()});
+  c.fillStyle='#fbe0c8';[-.17,.17].forEach(o=>c.fillRect(o*s-s*.04,s*.8,s*.08,s*.14));
+  // 치마
+  const g=c.createLinearGradient(0,s*.45,0,s*.9);g.addColorStop(0,'#ffe27a');g.addColorStop(1,'#ffc93c');
+  c.fillStyle=g;c.strokeStyle='#e0a91f';c.lineWidth=lw*.6;c.beginPath();c.moveTo(-s*.26,s*.46);c.lineTo(s*.26,s*.46);c.lineTo(s*.5,s*.88);
+  for(let i=0;i<=5;i++){c.quadraticCurveTo(s*.5-i*s*.2-s*.1,s*.97,s*.5-(i+1)*s*.2,s*.88)}c.closePath();c.fill();c.stroke();
+  // 몸통(파란 조끼 + 빨간 장식)
+  c.fillStyle='#2f5fd0';c.strokeStyle='#1f43a0';c.lineWidth=lw*.6;c.beginPath();c.roundRect(-s*.27,s*.12,s*.54,s*.38,s*.07);c.fill();c.stroke();
+  c.fillStyle='#e0383e';c.beginPath();c.roundRect(-s*.12,s*.2,s*.24,s*.28,s*.04);c.fill();
+  c.strokeStyle='#ffd23f';c.lineWidth=lw*.5;c.beginPath();c.moveTo(-s*.12,s*.26);c.lineTo(s*.12,s*.42);c.moveTo(s*.12,s*.26);c.lineTo(-s*.12,s*.42);c.stroke();
+  c.fillStyle='#fffaf0';c.beginPath();c.moveTo(-s*.16,s*.1);c.lineTo(0,s*.2);c.lineTo(s*.16,s*.1);c.closePath();c.fill();
+  // 팔 (부풀린 소매)
+  [-1,1].forEach(d=>{c.save();c.translate(d*s*.3,s*.18);c.rotate(d*(.55+sway*(d>0?1:-1)));
+    c.fillStyle='#e0383e';c.strokeStyle='#b52a30';c.lineWidth=lw*.5;c.beginPath();c.ellipse(0,s*.02,s*.12,s*.11,0,0,7);c.fill();c.stroke();
+    c.fillStyle='#fffaf0';c.beginPath();c.roundRect(-s*.07,s*.08,s*.14,s*.2,s*.05);c.fill();
+    c.fillStyle='#fbe0c8';c.beginPath();c.arc(0,s*.3,s*.07,0,7);c.fill();c.restore()});
+  c.restore();
+  // 머리(사진 얼굴): 좌우로 뒤집지 않고 살짝 바라보는 쪽으로 이동
+  const hr=s*.66,hx=face*s*.04,hy=-s*.42+bob;
+  c.save();c.translate(hx,hy);c.rotate(mood===2?-.1:mood===1?Math.sin(t/160)*.05:sway*.4);
+  c.fillStyle='rgba(0,0,0,.12)';c.beginPath();c.arc(0,hr*.06,hr+lw,0,7);c.fill();
+  c.save();c.beginPath();c.arc(0,0,hr,0,7);c.clip();
+  if(FACE.ok){c.drawImage(FACE,-hr,-hr,hr*2,hr*2)}else{c.fillStyle='#fbe0c8';c.fillRect(-hr,-hr,hr*2,hr*2)}
+  c.restore();
+  c.strokeStyle='#fff';c.lineWidth=lw*1.3;c.beginPath();c.arc(0,0,hr,0,7);c.stroke();
+  if(mood===2){c.fillStyle='#7ec8ff';c.beginPath();c.ellipse(-hr*.38,hr*.2,hr*.06,hr*.11,0,0,7);c.fill()}
+  // 머리 장식 (성장 단계)
+  if(st===1){c.fillStyle='#ff5e7e';c.strokeStyle='#d93a5a';c.lineWidth=lw*.5;[-1,1].forEach(d=>{c.beginPath();c.ellipse(-hr*.55+d*hr*.17,-hr*.86,hr*.17,hr*.11,d*.5,0,7);c.fill();c.stroke()});c.beginPath();c.arc(-hr*.55,-hr*.86,hr*.07,0,7);c.fill()}
+  if(st>=2){const gold=st>=3;c.fillStyle=st===4?'#ffc233':gold?'#f3c84a':'#dfe6ee';c.strokeStyle=st===4?'#d98f00':gold?'#c99a1c':'#9aa7b8';c.lineWidth=lw*.5;
+    const cy0=-hr*.93,cw=hr*(st===4?.6:.5),ch=hr*(st===4?.42:.26);c.beginPath();c.moveTo(-cw,cy0);c.lineTo(-cw*.9,cy0-ch);c.lineTo(-cw*.45,cy0-ch*.55);c.lineTo(0,cy0-ch*1.25);c.lineTo(cw*.45,cy0-ch*.55);c.lineTo(cw*.9,cy0-ch);c.lineTo(cw,cy0);c.closePath();c.fill();c.stroke();
+    c.fillStyle=st===4?'#ff4d5e':'#7ec8ff';c.beginPath();c.arc(0,cy0-ch*.5,hr*.07,0,7);c.fill()}
+  c.restore();
+  if(st===4){c.fillStyle='#fff6b0';for(let i=0;i<6;i++){const a=t/700+i*1.05,r=s*(1.1+.1*Math.sin(t/300+i)),px=Math.cos(a)*r,py=-s*.2+Math.sin(a)*r*.85,q=s*.08*(.6+.4*Math.sin(t/200+i*2));c.beginPath();c.moveTo(px,py-q*1.6);c.lineTo(px+q*.4,py-q*.4);c.lineTo(px+q*1.6,py);c.lineTo(px+q*.4,py+q*.4);c.lineTo(px,py+q*1.6);c.lineTo(px-q*.4,py+q*.4);c.lineTo(px-q*1.6,py);c.lineTo(px-q*.4,py-q*.4);c.closePath();c.fill()}}
+  c.restore();
+}
+const drawChar=(c,x,y,s,st,t,face,mood)=>FACE.ok?drawHero(c,x,y-s*.3*.98,s*1.3,st,t,face,mood):drawChick(c,x,y,s,st,t,face,mood);
+/* 얼굴 사진 자르기 (원 안에 얼굴이 들어오게 끌어서 맞추기) */
+const CR={img:null,ox:0,oy:0,z:1,base:1,pid:null,lx:0,ly:0};
+const crc=$('#cropCv'),crx=crc.getContext('2d');
+function crDraw(){
+  const S0=crc.width,D=S0*.8;crx.clearRect(0,0,S0,S0);crx.fillStyle='#2b2b3a';crx.fillRect(0,0,S0,S0);
+  if(!CR.img)return;const sc=CR.base*CR.z,iw=CR.img.width*sc,ih=CR.img.height*sc;
+  crx.drawImage(CR.img,S0/2+CR.ox-iw/2,S0/2+CR.oy-ih/2,iw,ih);
+  crx.fillStyle='rgba(0,0,0,.55)';crx.beginPath();crx.rect(0,0,S0,S0);crx.arc(S0/2,S0/2,D/2,0,7,true);crx.fill('evenodd');
+  crx.strokeStyle='#fff';crx.lineWidth=4;crx.beginPath();crx.arc(S0/2,S0/2,D/2,0,7);crx.stroke();
+}
+function crOpen(img){
+  CR.img=img;CR.ox=0;CR.oy=0;CR.z=1;const D=crc.width*.8;CR.base=D/Math.min(img.width,img.height);$('#cropZoom').value=1;
+  $('#cropper').classList.add('on');crDraw();
+}
+function crPt(e){const r=crc.getBoundingClientRect();return[(e.clientX-r.left)*crc.width/r.width,(e.clientY-r.top)*crc.width/r.width]}
+crc.addEventListener('pointerdown',e=>{CR.pid=e.pointerId;crc.setPointerCapture(e.pointerId);[CR.lx,CR.ly]=crPt(e)});
+crc.addEventListener('pointermove',e=>{if(e.pointerId!==CR.pid)return;const[x,y]=crPt(e);CR.ox+=x-CR.lx;CR.oy+=y-CR.ly;CR.lx=x;CR.ly=y;crDraw()});
+['pointerup','pointercancel'].forEach(t=>crc.addEventListener(t,()=>{CR.pid=null}));
+$('#cropZoom').oninput=e=>{CR.z=+e.target.value;crDraw()};
+crc.addEventListener('wheel',e=>{e.preventDefault();const z=Math.min(4,Math.max(.5,CR.z*(e.deltaY<0?1.06:.94)));CR.z=z;$('#cropZoom').value=z;crDraw()},{passive:false});
+$('#facePick').onclick=()=>$('#faceFile').click();
+$('#faceClear').onclick=()=>{localStorage.removeItem('face');loadFace();$('#modal').classList.remove('on')};
+$('#faceFile').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;const img=new Image(),url=URL.createObjectURL(f);
+  img.onload=()=>{$('#modal').classList.remove('on');crOpen(img)};img.src=url;e.target.value='';
+};
+$('#cropCancel').onclick=()=>{$('#cropper').classList.remove('on');CR.img=null};
+$('#cropOk').onclick=()=>{
+  if(!CR.img)return;const S0=crc.width,D=S0*.8,out=document.createElement('canvas');out.width=out.height=320;const o=out.getContext('2d'),k=320/D,sc=CR.base*CR.z;
+  o.drawImage(CR.img,(S0/2+CR.ox-CR.img.width*sc/2-(S0-D)/2)*k,(S0/2+CR.oy-CR.img.height*sc/2-(S0-D)/2)*k,CR.img.width*sc*k,CR.img.height*sc*k);
+  try{localStorage.setItem('face',out.toDataURL('image/jpeg',.85));loadFace()}catch(err){alert('사진을 저장하지 못했어요. 다른 사진을 골라주세요.')}
+  $('#cropper').classList.remove('on');CR.img=null;
+};
 
+tickUI();
 /* ---- 첫 화면 배경 사진 (이 기기 안에만 저장, 서버로 올리지 않음) ---- */
 function applyBg(){const u=localStorage.getItem('bgPhoto'),h=$('#home');if(u){h.style.setProperty('--bgimg',`url(${u})`);h.classList.add('hasphoto')}else{h.classList.remove('hasphoto');h.style.removeProperty('--bgimg')}}
 $('#bgPick').onclick=()=>$('#bgFile').click();
