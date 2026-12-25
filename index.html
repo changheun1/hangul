@@ -361,14 +361,19 @@ function sayTTS(t,rate=.95){
 let rec=null;
 const IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 let lastRelease=0;
+function releaseAudio(){try{AUD.pause();AUD.removeAttribute('src');AUD.load()}catch(e){}if('speechSynthesis' in window)speechSynthesis.cancel()}
 function stopRec(){lastRelease=Date.now();if(rec){try{rec.onresult=rec.onend=rec.onerror=rec.onspeechstart=rec.onspeechend=rec.onsoundend=null;rec.abort()}catch(e){}rec=null}}
+const DBG=[];
 let recFinish=null;   // 지금까지 들은 말로 마무리 (성공하면 true)
 function startRec(cb,onVoice,onInterim,opts={}){
   stopRec();recFinish=null;
   if(!SR){cb(null,'unsupported');return}
   const r=new SR();rec=r;r.lang='ko-KR';r.interimResults=true;r.maxAlternatives=5;r.continuous=!!opts.continuous;
-  let got=false,last=null,timer=null,cap=null;
-  const fin=(a,err)=>{if(got)return;got=true;clearTimeout(timer);clearTimeout(cap);recFinish=null;try{r.onend=r.onerror=r.onresult=null;r.stop()}catch(e){}if(rec===r)rec=null;
+  let got=false,last=null,timer=null,cap=null,audioOk=false;
+  const ev=n=>{DBG.push(n);if(DBG.length>8)DBG.shift()};
+  r.onstart=()=>ev('start');r.onaudiostart=()=>{audioOk=true;clearTimeout(wd);ev('audio')};
+  const wd=setTimeout(()=>{if(!audioOk&&!got){ev('noaudio');fin(null,'noaudio')}},2200);
+  const fin=(a,err)=>{if(got)return;got=true;clearTimeout(wd);ev('fin:'+(err||(a?'ok':'none')));clearTimeout(timer);clearTimeout(cap);recFinish=null;try{r.onend=r.onerror=r.onresult=null;r.stop()}catch(e){}if(rec===r)rec=null;
     if(a&&opts.onFinishing){opts.onFinishing();setTimeout(()=>cb(a,err),700)}else cb(a,err)};
   if(opts.continuous){recFinish=()=>{if(last){fin(last);return true}return false};cap=setTimeout(()=>{last?fin(last):fin(null,'nospeech')},20000)}
   if(onVoice){r.onspeechstart=()=>onVoice(true);r.onspeechend=()=>onVoice(false);r.onsoundend=()=>onVoice(false)}
@@ -425,10 +430,10 @@ function micStart(attempt){
     $('#mic').classList.remove('listening','hearing','processing');
     if(!alts){
       // 시작 직후 실패(마이크가 아직 정리 중일 때 등)면 한 번 자동으로 다시 시도
-      if(attempt<1&&Date.now()-t0<2500&&err!=='not-allowed'&&err!=='service-not-allowed'&&err!=='unsupported'){setTimeout(()=>{if(S.screen==='home')micStart(attempt+1)},450);return}
+      if(attempt<2&&Date.now()-t0<3500&&err!=='not-allowed'&&err!=='service-not-allowed'&&err!=='unsupported'){setTimeout(()=>{if(S.screen==='home')micStart(attempt+1)},700);return}
       clearLive();
       if(err==='not-allowed'||err==='service-not-allowed'){setStatus('마이크를 허용해 주세요. 주소창 맨 왼쪽의 ⓘ 또는 설정 아이콘을 누르고 마이크를 ‘허용’으로 바꿔주세요.');return}
-      setStatus('잘 못 들었어요. 다시 눌러볼까요?'+(err&&err!=='nospeech'?` (${err})`:''));say('어, 잘 못 들었어. 다시 한 번 말해줄래?');return;
+      setStatus('잘 못 들었어요. 다시 눌러볼까요?'+(err&&err!=='nospeech'?` (${err})`:'')+' ['+DBG.join(' ')+']');say('어, 잘 못 들었어. 다시 한 번 말해줄래?');return;
     }
     handleHeard(alts);
   },v=>{$('#mic').classList.toggle('hearing',v);if($('#mic').classList.contains('listening')&&!S.interim)setStatus(v?'소리가 들려요! 계속 말해보세요':'듣고 있어요… 말해보세요!')},t=>{S.interim=true;showLive(t)},{continuous:true,onFinishing:()=>{$('#mic').classList.remove('listening','hearing');$('#mic').classList.add('processing');setStatus('잘 들었어요! 정리하는 중…')}});
@@ -440,10 +445,11 @@ $('#mic').onclick=()=>{
     setStatus('아직 말소리를 못 들었어요. 말하고 눌러주세요!');return}
   unlockAudio();
   if(!unlockedTTS){unlockedTTS=true;sayTTS('')}   // iOS: 처음 한 번만 사용자 터치 안에서 음성 출력 잠금 해제
-  try{AUD.pause()}catch(e){}
-  if('speechSynthesis' in window)speechSynthesis.cancel();   // 말하기 소리가 마이크를 붙잡지 않게 정리
+  releaseAudio();                            // 말하기 소리가 마이크를 붙잡지 않게 정리
   if(!SR){setStatus('이 브라우저는 음성 인식을 지원하지 않아요. Chrome이나 Safari로 열어주세요.');return}
-  micStart(0);
+  S.interim=false;clearLive();$('#mic').classList.add('listening');setStatus('듣고 있어요… 말해보세요!');
+  const wait=Math.max(0,900-(Date.now()-lastRelease));
+  setTimeout(()=>{if($('#mic').classList.contains('listening')&&S.screen==='home')micStart(0)},wait);
 };
 function handleHeard(alts){
   const c=[];alts.forEach(a=>{const w=clean(a);if(w&&!c.includes(w))c.push(w)});
