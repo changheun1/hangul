@@ -340,11 +340,13 @@ function playClip(url,tk){
   return new Promise(res=>{
     if(tk!==sayTk)return res(false);
     AUD.onended=()=>res(true);AUD.onerror=()=>res(false);
-    AUD.src=url;AUD.play().catch(()=>res(false));
+    AUD.src=BLOB.get(url)||url;AUD.play().catch(()=>res(false));
   });
 }
 function stopSay(){sayTk++;try{AUD.pause()}catch(e){}if('speechSynthesis' in window)speechSynthesis.cancel()}
-function prefetch(files){files.forEach(f=>{if(f)fetch(f).catch(()=>{})})}
+const BLOB=new Map();   // 음성 파일을 메모리에 미리 받아 두면 재생이 바로 시작됨
+async function cacheClip(u){if(!u||BLOB.has(u))return;BLOB.set(u,null);try{const b=await (await fetch(u)).blob();BLOB.set(u,URL.createObjectURL(b))}catch(e){BLOB.delete(u)}}
+function prefetch(files){files.forEach(cacheClip)}
 async function say(t,rate=.95){
   const parts=Array.isArray(t)?t:[t],tk=++sayTk;
   try{AUD.pause()}catch(e){}
@@ -390,6 +392,7 @@ function getSRI(){
   return SRI=r;
 }
 function discardSRI(){const o=SRI;SRI=null;running=false;pendingStart=null;if(o){try{o.onstart=o.onaudiostart=o.onsoundstart=o.onspeechstart=o.onspeechend=o.onsoundend=o.onresult=o.onerror=o.onend=null;o.abort()}catch(e){}}}
+function micIdle(){return new Promise(res=>{const t0=Date.now();(function chk(){if(!running||Date.now()-t0>1800)setTimeout(res,350);else setTimeout(chk,40)})()})}   // 마이크가 완전히 닫힐 때까지 기다림 (열려 있으면 아이패드가 다른 소리를 작게 줄임)
 function stopRec(){lastRelease=Date.now();cur=null;pendingStart=null;if(SRI&&running){try{SRI.stop()}catch(e){}}}
 let recFinish=null;
 function startRec(cb,onVoice,onInterim,opts={}){
@@ -399,7 +402,7 @@ function startRec(cb,onVoice,onInterim,opts={}){
   const fin=(a,err,dead)=>{if(got)return;got=true;clearTimeout(wd);clearTimeout(wd2);clearTimeout(timer);clearTimeout(cap);dbgEv('fin:'+(err||(a?'ok':'none')));
     if(cur===sess)cur=null;
     if(dead)discardSRI();else if(SRI&&running){try{SRI.stop()}catch(e){}}
-    if(a&&opts.onFinishing){opts.onFinishing();setTimeout(()=>cb(a,err),700)}else cb(a,err)};
+    if(a&&opts.onFinishing){opts.onFinishing();setTimeout(()=>cb(a,err),150)}else cb(a,err)};
   const sess={
     audio(){audioOk=true;clearTimeout(wd);wd2=setTimeout(()=>{if(!soundOk&&!last&&!got)fin(null,'nosound',true)},7000);if(opts.onReady)opts.onReady()},
     sound(){soundOk=true},
@@ -411,7 +414,7 @@ function startRec(cb,onVoice,onInterim,opts={}){
       const full=all.join(' ').trim();if(!full)return;
       last=[full,...alts.filter(a=>a.trim()!==full)];
       if(onInterim)onInterim(full);
-      if(opts.continuous){clearTimeout(timer);timer=setTimeout(()=>fin(last),opts.silenceMs||1700)}
+      if(opts.continuous){clearTimeout(timer);timer=setTimeout(()=>fin(last),opts.silenceMs||1300)}
       else if(res.isFinal)fin(last);
     },
     error(e){if(last&&e.error!=='not-allowed'&&e.error!=='service-not-allowed')fin(last);else fin(null,e.error,e.error!=='no-speech'&&e.error!=='not-allowed'&&e.error!=='service-not-allowed')},
@@ -475,7 +478,7 @@ function micStart(attempt,keep){
       setStatus('잘 못 들었어요. 다시 눌러볼까요?'+(err&&err!=='nospeech'?` (${err})`:'')+' ['+DBG.join(' ')+']');say('어, 잘 못 들었어. 다시 한 번 말해줄래?');return;
     }
     handleHeard(alts);
-  },v=>{$('#mic').classList.toggle('hearing',v);if($('#mic').classList.contains('listening')&&!$('#mic').classList.contains('warming')&&!S.interim)setStatus(v?'소리가 들려요! 계속 말해보세요':'지금 말해보세요!')},t=>{S.interim=true;showLive(t)},{continuous:true,onReady:()=>{if($('#mic').classList.contains('listening')){$('#mic').classList.remove('warming');if(!S.interim)setStatus('지금 말해보세요!')}},onFinishing:()=>{$('#mic').classList.remove('listening','hearing','warming');$('#mic').classList.add('processing');setStatus('잘 들었어요! 정리하는 중…')}});
+  },v=>{$('#mic').classList.toggle('hearing',v);if($('#mic').classList.contains('listening')&&!$('#mic').classList.contains('warming')&&!S.interim)setStatus(v?'소리가 들려요! 계속 말해보세요':'지금 말해보세요!')},t=>{S.interim=true;showLive(t);const c=clipFor(t.trim());if(c)cacheClip(c)},{continuous:true,onReady:()=>{if($('#mic').classList.contains('listening')){$('#mic').classList.remove('warming');if(!S.interim)setStatus('지금 말해보세요!')}},onFinishing:()=>{$('#mic').classList.remove('listening','hearing','warming');$('#mic').classList.add('processing');setStatus('잘 들었어요! 정리하는 중…')}});
 }
 $('#mic').onclick=()=>{
   if(S.screen!=='home'||$('#mic').classList.contains('processing'))return;
@@ -506,6 +509,8 @@ async function showConfirm(){
   $('#cQ').textContent=`‘${w}’${josa(w)} 말한 거 ${first?'맞니?':'야?'}`;
   const q=first?[w,`${josa(w)} 말한 거, 맞니?`]:['그럼,',w,`${josa(w)} 말한 거야?`];
   if(S.firstAsk){S.firstAsk=false;q.push('맞으면 동그라미, 아니면 엑스를 눌러줘.')}
+  stopRec();await micIdle();
+  if(tk!==S.tk||S.screen!=='confirm')return;
   await say(q);
   if(tk!==S.tk||S.screen!=='confirm')return;
   if(!IOS)startRec(alts=>{                    // 말로 "응/아니" 대답도 받기 (아이패드는 마이크 충돌 방지를 위해 버튼만)
