@@ -69,6 +69,9 @@ h1{font-size:clamp(28px,5vw,52px);margin:0 0 28px;text-align:center}
 #mic:not(.listening):not(.hearing):not(.processing) .b4{animation-duration:15s}
 #mic:not(.listening):not(.hearing):not(.processing){animation:idle 4.5s ease-in-out infinite}
 @keyframes idle{50%{transform:scale(1.03)}}
+#mic.warming{opacity:.8}
+#mic.warming::after{display:none}
+#mic.warming .fill{filter:saturate(.7)}
 /* 처리 중: 소리 듣기를 마치고 글자를 정리하는 모습 (물결 대신 빙글빙글 도는 고리) */
 #mic.processing{transform:scale(.93);box-shadow:0 12px 28px rgba(255,94,126,.25);transition:transform .3s,box-shadow .3s}
 #mic.processing .flow{animation-duration:9s}
@@ -371,7 +374,7 @@ function startRec(cb,onVoice,onInterim,opts={}){
   const r=new SR();rec=r;r.lang='ko-KR';r.interimResults=true;r.maxAlternatives=5;r.continuous=!!opts.continuous;
   let got=false,last=null,timer=null,cap=null,audioOk=false;
   const ev=n=>{DBG.push(n);if(DBG.length>8)DBG.shift()};
-  r.onstart=()=>ev('start');r.onaudiostart=()=>{audioOk=true;clearTimeout(wd);ev('audio')};
+  r.onstart=()=>ev('start');r.onaudiostart=()=>{audioOk=true;clearTimeout(wd);ev('audio');if(opts.onReady)opts.onReady()};
   const wd=setTimeout(()=>{if(!audioOk&&!got){ev('noaudio');fin(null,'noaudio')}},2200);
   const fin=(a,err)=>{if(got)return;got=true;clearTimeout(wd);ev('fin:'+(err||(a?'ok':'none')));clearTimeout(timer);clearTimeout(cap);recFinish=null;try{r.onend=r.onerror=r.onresult=null;r.stop()}catch(e){}if(rec===r)rec=null;
     if(a&&opts.onFinishing){opts.onFinishing();setTimeout(()=>cb(a,err),700)}else cb(a,err)};
@@ -424,10 +427,10 @@ $('#mic').addEventListener('pointerdown',e=>{
 /* ---- 1) 듣기 ---- */
 let unlockedTTS=false;
 function micStart(attempt){
-  S.interim=false;clearLive();$('#mic').classList.add('listening');setStatus('듣고 있어요… 말해보세요!');
+  S.interim=false;clearLive();$('#mic').classList.add('listening','warming');setStatus('마이크 켜는 중… 잠깐만요');
   const t0=Date.now();
   startRec((alts,err)=>{
-    $('#mic').classList.remove('listening','hearing','processing');
+    $('#mic').classList.remove('listening','hearing','processing','warming');
     if(!alts){
       // 시작 직후 실패(마이크가 아직 정리 중일 때 등)면 한 번 자동으로 다시 시도
       if(attempt<2&&Date.now()-t0<3500&&err!=='not-allowed'&&err!=='service-not-allowed'&&err!=='unsupported'){setTimeout(()=>{if(S.screen==='home')micStart(attempt+1)},700);return}
@@ -436,7 +439,7 @@ function micStart(attempt){
       setStatus('잘 못 들었어요. 다시 눌러볼까요?'+(err&&err!=='nospeech'?` (${err})`:'')+' ['+DBG.join(' ')+']');say('어, 잘 못 들었어. 다시 한 번 말해줄래?');return;
     }
     handleHeard(alts);
-  },v=>{$('#mic').classList.toggle('hearing',v);if($('#mic').classList.contains('listening')&&!S.interim)setStatus(v?'소리가 들려요! 계속 말해보세요':'듣고 있어요… 말해보세요!')},t=>{S.interim=true;showLive(t)},{continuous:true,onFinishing:()=>{$('#mic').classList.remove('listening','hearing');$('#mic').classList.add('processing');setStatus('잘 들었어요! 정리하는 중…')}});
+  },v=>{$('#mic').classList.toggle('hearing',v);if($('#mic').classList.contains('listening')&&!$('#mic').classList.contains('warming')&&!S.interim)setStatus(v?'소리가 들려요! 계속 말해보세요':'지금 말해보세요!')},t=>{S.interim=true;showLive(t)},{continuous:true,onReady:()=>{if($('#mic').classList.contains('listening')){$('#mic').classList.remove('warming');if(!S.interim)setStatus('지금 말해보세요!')}},onFinishing:()=>{$('#mic').classList.remove('listening','hearing','warming');$('#mic').classList.add('processing');setStatus('잘 들었어요! 정리하는 중…')}});
 }
 $('#mic').onclick=()=>{
   if(S.screen!=='home'||$('#mic').classList.contains('processing'))return;
@@ -447,8 +450,8 @@ $('#mic').onclick=()=>{
   if(!unlockedTTS){unlockedTTS=true;sayTTS('')}   // iOS: 처음 한 번만 사용자 터치 안에서 음성 출력 잠금 해제
   releaseAudio();                            // 말하기 소리가 마이크를 붙잡지 않게 정리
   if(!SR){setStatus('이 브라우저는 음성 인식을 지원하지 않아요. Chrome이나 Safari로 열어주세요.');return}
-  S.interim=false;clearLive();$('#mic').classList.add('listening');setStatus('듣고 있어요… 말해보세요!');
-  const wait=Math.max(0,900-(Date.now()-lastRelease));
+  S.interim=false;clearLive();$('#mic').classList.add('listening','warming');setStatus('마이크 켜는 중… 잠깐만요');
+  const wait=Math.max(0,600-(Date.now()-lastRelease));
   setTimeout(()=>{if($('#mic').classList.contains('listening')&&S.screen==='home')micStart(0)},wait);
 };
 function handleHeard(alts){
