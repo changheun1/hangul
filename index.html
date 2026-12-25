@@ -60,13 +60,15 @@ h1{font-size:clamp(28px,5vw,52px);margin:0 0 28px;text-align:center}
 #mic.hearing svg{animation:bounce .5s ease-in-out infinite alternate}
 @keyframes talk{to{transform:scale(1.07);box-shadow:0 22px 56px rgba(255,94,126,.6)}}
 @keyframes bounce{to{transform:scale(1.14)}}
-/* 듣지 않는 중(대기): 차분하게 거의 멈춘 모습 → 누르면 생기 있게 */
+/* 듣지 않는 중(대기): 색이 천천히 부드럽게 흐르고 숨 쉬듯 움직임 → 누르면 선명하고 빠르게 */
 #mic .fill{transition:filter .5s}
-#mic:not(.listening):not(.hearing):not(.processing) .fill{filter:saturate(.55) brightness(1.06)}
-#mic:not(.listening):not(.hearing):not(.processing) .blob{animation-play-state:paused}
+#mic:not(.listening):not(.hearing):not(.processing) .fill{filter:saturate(.8) brightness(1.05)}
+#mic:not(.listening):not(.hearing):not(.processing) .b1{animation-duration:11s}
+#mic:not(.listening):not(.hearing):not(.processing) .b2{animation-duration:13s}
+#mic:not(.listening):not(.hearing):not(.processing) .b3{animation-duration:9.5s}
+#mic:not(.listening):not(.hearing):not(.processing) .b4{animation-duration:15s}
 #mic:not(.listening):not(.hearing):not(.processing){animation:idle 4.5s ease-in-out infinite}
-#mic:active,#mic.listening,#mic.hearing,#mic.processing{animation-play-state:running}
-@keyframes idle{50%{transform:scale(1.025)}}
+@keyframes idle{50%{transform:scale(1.03)}}
 /* 처리 중: 소리 듣기를 마치고 글자를 정리하는 모습 (물결 대신 빙글빙글 도는 고리) */
 #mic.processing{transform:scale(.93);box-shadow:0 12px 28px rgba(255,94,126,.25);transition:transform .3s,box-shadow .3s}
 #mic.processing .flow{animation-duration:9s}
@@ -306,7 +308,9 @@ function sayTTS(t,rate=.95){
   });
 }
 let rec=null;
-function stopRec(){if(rec){try{rec.onresult=rec.onend=rec.onerror=rec.onspeechstart=rec.onspeechend=rec.onsoundend=null;rec.abort()}catch(e){}rec=null}}
+const IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let lastRelease=0;
+function stopRec(){lastRelease=Date.now();if(rec){try{rec.onresult=rec.onend=rec.onerror=rec.onspeechstart=rec.onspeechend=rec.onsoundend=null;rec.abort()}catch(e){}rec=null}}
 let recFinish=null;   // 지금까지 들은 말로 마무리 (성공하면 true)
 function startRec(cb,onVoice,onInterim,opts={}){
   stopRec();recFinish=null;
@@ -362,23 +366,33 @@ $('#mic').addEventListener('pointerdown',e=>{
   ['','r2','r3'].forEach(c=>{const d=document.createElement('span');d.className='rip '+c;d.style.left=(e.clientX-r.left)+'px';d.style.top=(e.clientY-r.top)+'px';f.appendChild(d);setTimeout(()=>d.remove(),1300)});
 });
 /* ---- 1) 듣기 ---- */
+let unlockedTTS=false;
+function micStart(attempt){
+  S.interim=false;clearLive();$('#mic').classList.add('listening');setStatus('듣고 있어요… 말해보세요!');
+  const t0=Date.now();
+  startRec((alts,err)=>{
+    $('#mic').classList.remove('listening','hearing','processing');
+    if(!alts){
+      // 시작 직후 실패(마이크가 아직 정리 중일 때 등)면 한 번 자동으로 다시 시도
+      if(attempt<1&&Date.now()-t0<2500&&err!=='not-allowed'&&err!=='service-not-allowed'&&err!=='unsupported'){setTimeout(()=>{if(S.screen==='home')micStart(attempt+1)},450);return}
+      clearLive();
+      if(err==='not-allowed'||err==='service-not-allowed'){setStatus('마이크를 허용해 주세요. 주소창 맨 왼쪽의 ⓘ 또는 설정 아이콘을 누르고 마이크를 ‘허용’으로 바꿔주세요.');return}
+      setStatus('잘 못 들었어요. 다시 눌러볼까요?'+(err&&err!=='nospeech'?` (${err})`:''));say('어, 잘 못 들었어. 다시 한 번 말해줄래?');return;
+    }
+    handleHeard(alts);
+  },v=>{$('#mic').classList.toggle('hearing',v);if($('#mic').classList.contains('listening')&&!S.interim)setStatus(v?'소리가 들려요! 계속 말해보세요':'듣고 있어요… 말해보세요!')},t=>{S.interim=true;showLive(t)},{continuous:true,onFinishing:()=>{$('#mic').classList.remove('listening','hearing');$('#mic').classList.add('processing');setStatus('잘 들었어요! 정리하는 중…')}});
+}
 $('#mic').onclick=()=>{
   if(S.screen!=='home'||$('#mic').classList.contains('processing'))return;
   if($('#mic').classList.contains('listening')){          // 듣는 중에 한 번 더 누르면 "여기까지"로 마무리 → 바로 확인 단계로
     if(recFinish&&recFinish())return;
     setStatus('아직 말소리를 못 들었어요. 말하고 눌러주세요!');return}
-  unlockAudio();say('');                     // iOS: 사용자 터치 안에서 음성 출력 잠금 해제
+  unlockAudio();
+  if(!unlockedTTS){unlockedTTS=true;sayTTS('')}   // iOS: 처음 한 번만 사용자 터치 안에서 음성 출력 잠금 해제
+  try{AUD.pause()}catch(e){}
+  if('speechSynthesis' in window)speechSynthesis.cancel();   // 말하기 소리가 마이크를 붙잡지 않게 정리
   if(!SR){setStatus('이 브라우저는 음성 인식을 지원하지 않아요. Chrome이나 Safari로 열어주세요.');return}
-  S.interim=false;clearLive();$('#mic').classList.add('listening');setStatus('듣고 있어요… 말해보세요!');
-  startRec((alts,err)=>{
-    $('#mic').classList.remove('listening','hearing','processing');
-    if(!alts)clearLive();
-    if(!alts){
-      if(err==='not-allowed'||err==='service-not-allowed'){setStatus('마이크를 허용해 주세요. 주소창 맨 왼쪽의 ⓘ 또는 설정 아이콘을 누르고 마이크를 ‘허용’으로 바꿔주세요.');return}
-      setStatus('잘 못 들었어요. 다시 눌러볼까요?');say('어, 잘 못 들었어. 다시 한 번 말해줄래?');return;
-    }
-    handleHeard(alts);
-  },v=>{$('#mic').classList.toggle('hearing',v);if($('#mic').classList.contains('listening')&&!S.interim)setStatus(v?'소리가 들려요! 계속 말해보세요':'듣고 있어요… 말해보세요!')},t=>{S.interim=true;showLive(t)},{continuous:true,onFinishing:()=>{$('#mic').classList.remove('listening','hearing');$('#mic').classList.add('processing');setStatus('잘 들었어요! 정리하는 중…')}});
+  micStart(0);
 };
 function handleHeard(alts){
   const c=[];alts.forEach(a=>{const w=clean(a);if(w&&!c.includes(w))c.push(w)});
@@ -398,7 +412,7 @@ async function showConfirm(){
   await say(first?[w,`${josa(w)} 말한 거, 맞니?`]:['그럼,',w,`${josa(w)} 말한 거야?`]);
   if(tk!==S.tk||S.screen!=='confirm')return;
   if(S.firstAsk){S.firstAsk=false;await say('맞으면 동그라미, 아니면 엑스를 눌러줘.',.92);if(tk!==S.tk||S.screen!=='confirm')return}
-  startRec(alts=>{                            // 말로 "응/아니" 대답도 받기
+  if(!IOS)startRec(alts=>{                    // 말로 "응/아니" 대답도 받기 (아이패드는 마이크 충돌 방지를 위해 버튼만)
     if(!alts||tk!==S.tk||S.screen!=='confirm')return;
     const t=alts.join(' ');
     if(/아니|아냐|아뇨|틀/.test(t))answer(false);
