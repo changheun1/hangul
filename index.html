@@ -83,6 +83,7 @@ h1{font-size:clamp(28px,5vw,52px);margin:0 0 28px;text-align:center}
 #live{margin-top:22px;min-height:1.3em;max-width:92vw;text-align:center;font-weight:800;line-height:1.25;color:var(--ink);font-size:clamp(34px,7vw,72px);word-break:keep-all}
 #live.on::after{content:'';display:inline-block;width:.07em;height:.95em;margin-left:.12em;vertical-align:-.1em;background:var(--accent);animation:blink 1s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
+#dbg{margin-top:6px;font-size:13px;color:#b9a99a;min-height:1em;letter-spacing:.02em}
 #status{margin-top:14px;font-size:clamp(22px,3.4vw,34px);min-height:44px;text-align:center}
 .chips{margin-top:26px;display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:720px}
 .chip{background:#fff;border-radius:20px;padding:10px 18px;font-size:22px;box-shadow:0 3px 0 #e8d9b0}
@@ -173,6 +174,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
   <button id="mic" aria-label="말하기"><span class="fill"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i><i class="blob b4"></i><i class="flow"></i></span><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="#fff"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg></button>
   <div id="live" aria-live="polite"></div>
   <div id="status">마이크를 누르고 말해봐!</div>
+  <div id="dbg"></div>
   <div class="chips" id="chips"></div>
   <button class="small" id="typeBtn">⌨️ 글자 직접 입력</button>
 </section>
@@ -327,7 +329,8 @@ function pickVoice(){
 }
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 /* 미리 녹음해 둔 유나(프리미엄) 음성 → 없으면 기기 목소리로 */
-const AUD=new Audio();AUD.preload='auto';
+const AUD=new Audio();AUD.preload='auto';AUD.addEventListener('ended',()=>{lastRelease=Date.now()});AUD.addEventListener('pause',()=>{lastRelease=Date.now()});
+AUD.addEventListener('play',()=>{if(!String(AUD.src).startsWith('data:'))audioDirty=true});
 let MAN={phrases:{},have:new Set()},sayTk=0;
 fetch('audio/manifest.json').then(r=>r.json()).then(m=>{MAN={phrases:m.phrases,have:new Set(m.have)}}).catch(()=>{});
 const hexn=t=>[...t].map(c=>c.charCodeAt(0).toString(16)).join('-');
@@ -351,7 +354,7 @@ async function say(t,rate=.95){
   }
   return sayTTS(parts.join(' '),rate);
 }
-function sayTTS(t,rate=.95){
+function sayTTS(t,rate=.95){if(t)audioDirty=true;
   return new Promise(res=>{
     if(!('speechSynthesis' in window)) return res();
     speechSynthesis.cancel();
@@ -361,38 +364,67 @@ function sayTTS(t,rate=.95){
     u.onend=f;u.onerror=f;setTimeout(f,9000);speechSynthesis.speak(u);
   });
 }
-let rec=null;
+
 const IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 let lastRelease=0;
-function releaseAudio(){try{AUD.pause();AUD.removeAttribute('src');AUD.load()}catch(e){}if('speechSynthesis' in window)speechSynthesis.cancel()}
-function stopRec(){lastRelease=Date.now();if(rec){try{rec.onresult=rec.onend=rec.onerror=rec.onspeechstart=rec.onspeechend=rec.onsoundend=null;rec.abort()}catch(e){}rec=null}}
+let audioDirty=false;
+function releaseAudio(){if(!audioDirty)return;audioDirty=false;try{AUD.pause();AUD.removeAttribute('src');AUD.load()}catch(e){}if('speechSynthesis' in window)speechSynthesis.cancel()}
+// 인식기는 한 번만 만들어 계속 재사용 (아이패드 Safari는 새로 만들고 버리기를 반복하면 먹통이 되기 쉬움)
+let SRI=null,running=false,cur=null,pendingStart=null;
 const DBG=[];
-let recFinish=null;   // 지금까지 들은 말로 마무리 (성공하면 true)
+function dbgEv(n){DBG.push(n);if(DBG.length>10)DBG.shift();const d=$('#dbg');if(d)d.textContent=DBG.join(' ')}
+function getSRI(){
+  if(SRI)return SRI;
+  const r=new SR();r.lang='ko-KR';r.interimResults=true;r.maxAlternatives=5;
+  r.onstart=()=>{running=true;dbgEv('start')};
+  r.onaudiostart=()=>{dbgEv('audio');cur&&cur.audio()};
+  r.onsoundstart=()=>{dbgEv('sound');cur&&cur.sound()};
+  r.onspeechstart=()=>{dbgEv('speech');cur&&cur.voice(true)};
+  r.onspeechend=()=>{cur&&cur.voice(false)};r.onsoundend=()=>{cur&&cur.voice(false)};
+  r.onresult=e=>{dbgEv('res'+e.results.length);cur&&cur.result(e)};
+  r.onerror=e=>{dbgEv('err:'+e.error);cur&&cur.error(e)};
+  r.onend=()=>{running=false;dbgEv('end');if(pendingStart){const f=pendingStart;pendingStart=null;f()}else if(cur)cur.end()};
+  return SRI=r;
+}
+function discardSRI(){const o=SRI;SRI=null;running=false;pendingStart=null;if(o){try{o.onstart=o.onaudiostart=o.onsoundstart=o.onspeechstart=o.onspeechend=o.onsoundend=o.onresult=o.onerror=o.onend=null;o.abort()}catch(e){}}}
+function stopRec(){lastRelease=Date.now();cur=null;pendingStart=null;if(SRI&&running){try{SRI.stop()}catch(e){}}}
+let recFinish=null;
 function startRec(cb,onVoice,onInterim,opts={}){
   stopRec();recFinish=null;
   if(!SR){cb(null,'unsupported');return}
-  const r=new SR();rec=r;r.lang='ko-KR';r.interimResults=true;r.maxAlternatives=5;r.continuous=!!opts.continuous;
-  let got=false,last=null,timer=null,cap=null,audioOk=false;
-  const ev=n=>{DBG.push(n);if(DBG.length>8)DBG.shift()};
-  r.onstart=()=>ev('start');r.onaudiostart=()=>{audioOk=true;clearTimeout(wd);ev('audio');if(opts.onReady)opts.onReady()};
-  const wd=setTimeout(()=>{if(!audioOk&&!got){ev('noaudio');fin(null,'noaudio')}},2000);
-  const fin=(a,err)=>{if(got)return;got=true;clearTimeout(wd);ev('fin:'+(err||(a?'ok':'none')));clearTimeout(timer);clearTimeout(cap);recFinish=null;try{r.onend=r.onerror=r.onresult=null;r.stop()}catch(e){}if(rec===r)rec=null;
+  let got=false,last=null,timer=null,cap=null,audioOk=false,soundOk=false,wd=null,wd2=null;
+  const fin=(a,err,dead)=>{if(got)return;got=true;clearTimeout(wd);clearTimeout(wd2);clearTimeout(timer);clearTimeout(cap);dbgEv('fin:'+(err||(a?'ok':'none')));
+    if(cur===sess)cur=null;
+    if(dead)discardSRI();else if(SRI&&running){try{SRI.stop()}catch(e){}}
     if(a&&opts.onFinishing){opts.onFinishing();setTimeout(()=>cb(a,err),700)}else cb(a,err)};
-  if(opts.continuous){recFinish=()=>{if(last){fin(last);return true}return false};cap=setTimeout(()=>{last?fin(last):fin(null,'nospeech')},20000)}
-  if(onVoice){r.onspeechstart=()=>onVoice(true);r.onspeechend=()=>onVoice(false);r.onsoundend=()=>onVoice(false)}
-  r.onresult=e=>{
-    // 지금까지의 전체 문장 + 마지막 결과의 다른 후보들
-    const all=[];for(let i=0;i<e.results.length;i++)all.push(e.results[i][0].transcript.trim());
-    const res=e.results[e.results.length-1],alts=[];for(let i=0;i<res.length;i++)alts.push(res[i].transcript);
-    const full=all.join(' ').trim();if(!full)return;
-    last=[full,...alts.filter(a=>a.trim()!==full)];
-    if(onInterim)onInterim(full);
-    if(opts.continuous){clearTimeout(timer);timer=setTimeout(()=>fin(last),opts.silenceMs||1700)}   // 말이 잠깐 멈추면 마무리
-    else if(res.isFinal)fin(last);
+  const sess={
+    audio(){audioOk=true;clearTimeout(wd);wd2=setTimeout(()=>{if(!soundOk&&!last&&!got)fin(null,'nosound',true)},7000);if(opts.onReady)opts.onReady()},
+    sound(){soundOk=true},
+    voice(v){soundOk=true;if(onVoice)onVoice(v)},
+    result(e){
+      soundOk=true;
+      const all=[];for(let i=0;i<e.results.length;i++)all.push(e.results[i][0].transcript.trim());
+      const res=e.results[e.results.length-1],alts=[];for(let i=0;i<res.length;i++)alts.push(res[i].transcript);
+      const full=all.join(' ').trim();if(!full)return;
+      last=[full,...alts.filter(a=>a.trim()!==full)];
+      if(onInterim)onInterim(full);
+      if(opts.continuous){clearTimeout(timer);timer=setTimeout(()=>fin(last),opts.silenceMs||1700)}
+      else if(res.isFinal)fin(last);
+    },
+    error(e){if(last&&e.error!=='not-allowed'&&e.error!=='service-not-allowed')fin(last);else fin(null,e.error,e.error!=='no-speech'&&e.error!=='not-allowed'&&e.error!=='service-not-allowed')},
+    end(){if(last)fin(last);else fin(null,'nospeech')}
   };
-  r.onerror=e=>{if(last&&e.error!=='not-allowed'&&e.error!=='service-not-allowed')fin(last);else fin(null,e.error)};
-  r.onend=()=>{if(last)fin(last);else fin(null,'nospeech')};
-  try{r.start()}catch(e){fin(null,'start')}
+  cur=sess;
+  if(opts.continuous){recFinish=()=>{if(last){fin(last);return true}return false};cap=setTimeout(()=>{last?fin(last):fin(null,'nospeech',true)},20000)}
+  const begin=()=>{
+    if(cur!==sess||got)return;
+    const r=getSRI();r.continuous=!!opts.continuous;
+    wd=setTimeout(()=>{if(!audioOk&&!got){dbgEv('noaudio');fin(null,'noaudio',true)}},2500);
+    try{r.start()}catch(e){dbgEv('startfail');fin(null,'start',true)}
+  };
+  if(running){pendingStart=begin;try{SRI.stop()}catch(e){}
+    setTimeout(()=>{if(pendingStart===begin){pendingStart=null;discardSRI();begin()}},1500)}
+  else begin();
 }
 let ac;
 function chime(ok=true){
@@ -434,7 +466,7 @@ function micStart(attempt,keep){
     $('#mic').classList.remove('listening','hearing','processing','warming');
     if(!alts){
       // 시작 직후 실패(마이크가 아직 정리 중일 때 등)면 한 번 자동으로 다시 시도
-      if(attempt<8&&Date.now()-SESS<15000&&err!=='not-allowed'&&err!=='service-not-allowed'&&err!=='unsupported'){$('#mic').classList.add('listening');setTimeout(()=>{if(S.screen==='home')micStart(attempt+1,true)},900);return}
+      if(attempt<3&&Date.now()-SESS<22000&&err!=='not-allowed'&&err!=='service-not-allowed'&&err!=='unsupported'){$('#mic').classList.add('listening');setTimeout(()=>{if(S.screen==='home')micStart(attempt+1,true)},1500);return}
       clearLive();
       if(err==='not-allowed'||err==='service-not-allowed'){setStatus('마이크를 허용해 주세요. 주소창 맨 왼쪽의 ⓘ 또는 설정 아이콘을 누르고 마이크를 ‘허용’으로 바꿔주세요.');return}
       setStatus('잘 못 들었어요. 다시 눌러볼까요?'+(err&&err!=='nospeech'?` (${err})`:'')+' ['+DBG.join(' ')+']');say('어, 잘 못 들었어. 다시 한 번 말해줄래?');return;
@@ -451,7 +483,7 @@ $('#mic').onclick=()=>{
   releaseAudio();                            // 말하기 소리가 마이크를 붙잡지 않게 정리
   if(!SR){setStatus('이 브라우저는 음성 인식을 지원하지 않아요. Chrome이나 Safari로 열어주세요.');return}
   S.interim=false;clearLive();$('#mic').classList.add('listening','warming');setStatus('마이크 켜는 중… 잠깐만요');
-  const wait=Math.max(0,600-(Date.now()-lastRelease));
+  const wait=Math.max(0,800-(Date.now()-lastRelease));
   setTimeout(()=>{if($('#mic').classList.contains('listening')&&S.screen==='home')micStart(0)},wait);
 };
 function handleHeard(alts){
@@ -483,7 +515,7 @@ function answer(yes){
   S.tk++;stopRec();speechSynthesis.cancel();
   if(yes){startWrite(S.cands[S.ci]);return}
   S.ci++;
-  if(S.ci>=S.cands.length){homeReset('다시 한 번 말해볼까요?');say('그럼, 다시 한 번 말해줄래?');return}
+  if(S.ci>=S.cands.length){homeReset('다시 한 번 말해볼까요?');return}
   showConfirm();
 }
 $('#yes').onclick=()=>answer(true);$('#no').onclick=()=>answer(false);
