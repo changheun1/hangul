@@ -251,7 +251,32 @@ function pickVoice(){
   return vs.find(v=>v.name===saved)||vs.sort((a,b)=>voiceScore(b)-voiceScore(a))[0]||null;
 }
 const pick=a=>a[Math.floor(Math.random()*a.length)];
-function say(t,rate=.95){
+/* 미리 녹음해 둔 유나(프리미엄) 음성 → 없으면 기기 목소리로 */
+const AUD=new Audio();AUD.preload='auto';
+let MAN={phrases:{},have:new Set()},sayTk=0;
+fetch('audio/manifest.json').then(r=>r.json()).then(m=>{MAN={phrases:m.phrases,have:new Set(m.have)}}).catch(()=>{});
+const hexn=t=>[...t].map(c=>c.charCodeAt(0).toString(16)).join('-');
+const clipFor=t=>MAN.phrases[t]?'audio/'+MAN.phrases[t]:MAN.have.has(t)?'audio/'+hexn(t)+'.mp3':null;
+function unlockAudio(){try{AUD.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';AUD.play().catch(()=>{})}catch(e){}}
+function playClip(url,tk){
+  return new Promise(res=>{
+    if(tk!==sayTk)return res(false);
+    AUD.onended=()=>res(true);AUD.onerror=()=>res(false);
+    AUD.src=url;AUD.play().catch(()=>res(false));
+  });
+}
+async function say(t,rate=.95){
+  const parts=Array.isArray(t)?t:[t],tk=++sayTk;
+  try{AUD.pause()}catch(e){}
+  if('speechSynthesis' in window)speechSynthesis.cancel();
+  const files=parts.map(clipFor);
+  if(files.length&&files.every(Boolean)){
+    for(const f of files){const ok=await playClip(f,tk);if(tk!==sayTk)return;if(!ok)return sayTTS(parts.join(' '),rate)}
+    return;
+  }
+  return sayTTS(parts.join(' '),rate);
+}
+function sayTTS(t,rate=.95){
   return new Promise(res=>{
     if(!('speechSynthesis' in window)) return res();
     speechSynthesis.cancel();
@@ -305,9 +330,11 @@ $('#mic').addEventListener('pointerdown',e=>{
 /* ---- 1) 듣기 ---- */
 $('#mic').onclick=()=>{
   if(S.screen!=='home')return;
-  if($('#mic').classList.contains('listening')){          // 듣는 중에 한 번 더 누르면 멈춤
-    stopRec();$('#mic').classList.remove('listening','hearing');setStatus('멈췄어요. 다시 누르면 들을게요!');return}
-  say('');                                   // iOS: 사용자 터치 안에서 음성 출력 잠금 해제
+  if($('#mic').classList.contains('listening')){          // 듣는 중에 한 번 더 누르면 "여기까지"로 마무리 → 바로 확인 단계로
+    setStatus('잘 들었어요! 정리하는 중…');
+    if(rec){try{rec.stop()}catch(e){stopRec();$('#mic').classList.remove('listening','hearing');setStatus('마이크를 누르고 말해봐!')}}
+    return}
+  unlockAudio();say('');                     // iOS: 사용자 터치 안에서 음성 출력 잠금 해제
   if(!SR){setStatus('이 브라우저는 음성 인식을 지원하지 않아요. Chrome이나 Safari로 열어주세요.');return}
   $('#mic').classList.add('listening');setStatus('듣고 있어요… 말해보세요!');
   startRec((alts,err)=>{
@@ -334,7 +361,7 @@ async function showConfirm(){
   const w=S.cands[S.ci],tk=++S.tk,first=S.ci===0;
   $('#cWord').textContent=w;fitSize($('#cWord'),[...w].length,260);
   $('#cQ').textContent=`‘${w}’${josa(w)} 말한 거 ${first?'맞니?':'야?'}`;
-  await say(first?`${w}${josa(w)} 말한 거, 맞니?`:`그럼, ${w}${josa(w)} 말한 거야?`);
+  await say(first?[w,`${josa(w)} 말한 거, 맞니?`]:['그럼,',w,`${josa(w)} 말한 거야?`]);
   if(tk!==S.tk||S.screen!=='confirm')return;
   if(S.firstAsk){S.firstAsk=false;await say('맞으면 동그라미, 아니면 엑스를 눌러줘.',.92);if(tk!==S.tk||S.screen!=='confirm')return}
   startRec(alts=>{                            // 말로 "응/아니" 대답도 받기
@@ -511,7 +538,7 @@ function sylFinished(){
     else{
       renderProg();stars++;localStorage.setItem('stars',stars);$('#stars').textContent=stars;
       $('#dWord').textContent=S.word;fitSize($('#dWord'),[...S.word].length,240);go('done');pop('🎉');
-      say(`${S.word}, 정말 잘 썼어요!`);
+      say([S.word,'정말 잘 썼어요!']);
     }
   },1300);
 }
@@ -564,7 +591,7 @@ requestAnimationFrame(frame);
 
 /* ---- 직접 입력 (부모용) ---- */
 function fillVoices(){const sel=$('#voiceSel');if(!sel)return;const vs=koVoices().sort((a,b)=>voiceScore(b)-voiceScore(a)),cur=pickVoice();sel.innerHTML=vs.map(v=>`<option value="${v.name}" ${cur&&v.name===cur.name?'selected':''}>${v.name}</option>`).join('')||'<option>기본 목소리</option>'}
-$('#voiceSel').onchange=e=>{localStorage.setItem('voice',e.target.value);say('안녕, 이 목소리로 말할게.')};
+$('#voiceSel').onchange=e=>{localStorage.setItem('voice',e.target.value);sayTTS('안녕, 이 목소리로 말할게.')};
 $('#typeBtn').onclick=()=>{fillVoices();$('#modal').classList.add('on');setTimeout(()=>$('#typed').focus(),50)};
 $('#typeCancel').onclick=()=>$('#modal').classList.remove('on');
 $('#typeOk').onclick=()=>{const v=$('#typed').value.trim();$('#modal').classList.remove('on');$('#typed').value='';if(v)startWrite(v)};
