@@ -161,7 +161,14 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 .sw.on{transform:scale(1.2);outline:4px solid #ff5e9b}
 .nb{min-width:clamp(48px,7vw,60px);height:clamp(44px,7vw,56px);border-radius:16px;padding:0 12px;background:#f4eee6;font-size:clamp(16px,2.4vw,22px);font-weight:700;color:#4a4458}
 .nb.on{background:#ffd6e8;outline:3px solid #ff5e9b}
+.nb.big-e{font-size:clamp(26px,4vw,38px);min-width:clamp(52px,8vw,70px)}
 .nb.p{background:linear-gradient(135deg,#ff9a6b,#ff5e7e);color:#fff}
+#nPick{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:linear-gradient(#ffeaf4,#fff6e0)}
+#nPick h2{font-size:clamp(28px,5vw,44px);margin:0;color:#4a4458}
+#nPick .pcards{max-width:min(94vw,720px)}
+.pk{width:min(42vw,300px);padding:18px 10px;background:linear-gradient(135deg,#ff8fd3,#ff5e9b);font-size:clamp(22px,3.4vw,32px)}
+.pk:nth-child(n+3){background:linear-gradient(135deg,#7ec8ff,#5c7cfa)}
+#nBack{position:fixed;top:calc(env(safe-area-inset-top) + 12px);right:16px;z-index:5;display:none;align-items:center;padding:0 18px;height:52px;border-radius:26px;background:rgba(255,255,255,.88);box-shadow:0 4px 14px rgba(120,90,40,.14);font-weight:700;color:#4a4458;font-size:clamp(16px,2.4vw,22px)}
 #nDone{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(255,246,224,.8);backdrop-filter:blur(4px);flex-direction:column;gap:14px}
 #nDone.on{display:flex}
 #nDone .t{font-size:clamp(36px,7vw,64px);font-weight:800;color:var(--accent)}
@@ -321,10 +328,14 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
   <canvas id="nc"></canvas>
   <div id="nTools">
     <div class="row" id="nColors"></div>
-    <div class="row" id="nOpts"></div>
+    <div id="nOpts" style="display:flex;flex-direction:column;gap:8px;align-items:center"></div>
   </div>
+  <div id="nPick"><h2>어디를 꾸밀까?</h2><div class="pcards">
+    <button class="pcard pk" data-k="hL"></button><button class="pcard pk" data-k="hR"></button>
+    <button class="pcard pk" data-k="fL"></button><button class="pcard pk" data-k="fR"></button></div></div>
+  <button id="nBack">↩ 손·발 고르기</button>
   <div id="nDone"><div class="t">💅 예쁘다!</div>
-    <div class="big"><button id="nAgain" class="p">또 하기</button><button id="nNew">새 글자</button><button id="nMore">더 꾸미기</button></div></div>
+    <div class="big"><button id="nAgain" class="p">또 하기</button><button id="nNew">새 글자</button><button id="nMore">보기</button><button id="nOther">다른 곳 꾸미기</button><button id="nReset" style="display:none">🧼 새 손으로</button></div></div>
 </section>
 
 <div id="cropper"><div class="cbox">
@@ -1304,94 +1315,182 @@ $('#homeGame').onclick=()=>{if(tickets<1||S.screen!=='home')return;stopRec();sto
 $('#pickStairs').onclick=()=>startGame('stairs');
 $('#pickNail').onclick=()=>startGame('nail');
 
-/* ================= 네일 꾸미기 게임 ================= */
+/* ================= 네일 꾸미기 게임 =================
+   별 1개 → 손가락 하나 고르기 → 그 손톱을 크게 보여 주고 브러시·스티커·지우개·디자인으로 꾸미기 → 완성하면 손에 남음 */
 const NC=$('#nc'),nx=NC.getContext('2d');let NW=0,NH=0;
 const NCOL=['#ff5e7e','#ff9a3c','#ffd23f','#7ed957','#26c6a2','#4fc3f7','#5c7cfa','#b57bee','#ff8fd3','#ffffff','#6b4f4f','#c8cfd8'];
-const NSTK=['⭐','🌸','💖','🦋','🍓','🌈'];
-const NS={nails:[],col:NCOL[0],fin:'gloss',mode:'paint',flip:1,fx:[],geo:[],down:false,last:-1};
+const NSTK=['⭐','🌸','💖','🦋','🍓','🌈','🐱','🎀','💎','🍭','🦄','❄️'];
+const NBR=[['pen','🖌️ 기본'],['glit','✨ 반짝이'],['rain','🌈 무지개'],['spray','💨 스프레이']];
+const NDES=[['none','🚫 없음'],['french','🤍 프렌치'],['ombre','🌅 그라데이션'],['dots','⚪ 물방울'],['hearts','💗 하트'],['stripe','🦓 줄무늬'],['check','🏁 체크'],['stars','🌙 별빛'],['rainbow','🌈 무지개'],['glitter','✨ 반짝이']];
+const PW=420,PH=530;
+const mkc=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+const NS={mode:'hand',fi:-1,tool:'brush',col:NCOL[0],br:'pen',size:1,stk:NSTK[0],des:'none',D:mkc(PW,PH),P:mkc(PW,PH),key:'hL',hand:null,himg:[],geo:[],fing:[],fx:[],down:false,lp:null,hue:0,nr:null};
+const NSETS=JSON.parse(localStorage.getItem('nailsSet')||'null')||{hL:[null,null,null,null,null],hR:[null,null,null,null,null],fL:[null,null,null,null,null],fR:[null,null,null,null,null]};
+NS.hand=NSETS.hL;
+function nailImgs(){NS.himg=NS.hand.map(u=>{if(!u)return null;const i=new Image();i.src=u;return i})}nailImgs();
 function nailFit(){const r=NC.getBoundingClientRect(),d=window.devicePixelRatio||1;NW=r.width;NH=r.height;NC.width=Math.round(NW*d);NC.height=Math.round(NH*d);nx.setTransform(d,0,0,d,0,0)}
 function nailStart(){
-  nailFit();NS.nails=Array.from({length:5},()=>({c:null,f:'gloss',s:null}));NS.fx=[];NS.mode='paint';NS.fin='gloss';NS.col=NCOL[0];NS.flip=1;
-  $('#nDone').classList.remove('on');nailUI();
+  nailFit();NS.mode='pick';NS.fi=-1;NS.fx=[];$('#nDone').classList.remove('on');nailUI();pickUI();
+}
+function pickUI(){
+  const sh=NS.mode==='pick';$('#nPick').style.display=sh?'flex':'none';$('#nBack').style.display=NS.mode==='hand'?'flex':'none';if(!sh)return;
+  const tot=Object.values(NSETS).reduce((a,v)=>a+v.filter(Boolean).length,0);$('#nPick h2').textContent=tot?`어디를 꾸밀까? (모두 ${tot}/20)`:'어디를 꾸밀까?';
+  [['hL','🖐️','왼손'],['hR','🖐️','오른손'],['fL','🦶','왼발'],['fR','🦶','오른발']].forEach(([k,e,t])=>{const n=NSETS[k].filter(Boolean).length;const b=$(`#nPick [data-k="${k}"]`);b.innerHTML=`<span class="pe">${e}</span>${t}<small>${n}/5 ${'💅'.repeat(n)}</small>`});
+}
+$('#nPick').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(!b)return;NS.key=b.dataset.k;NS.hand=NSETS[NS.key];nailImgs();NS.mode='hand';chime(true);pickUI();nailUI()});
+$('#nBack').onclick=()=>{NS.mode='pick';pickUI();nailUI()};
+function nailPath(c,x,y,w,h){   // 손톱=오벌, 발톱=둥근 사각형
+  c.beginPath();if(NS.key[0]==='f')c.roundRect(x,y,w,h,[w*.42,w*.42,w*.2,w*.2]);else c.roundRect(x,y,w,h,[w*.5,w*.5,w*.4,w*.4]);
+}
+/* 디자인(바탕) 그리기 */
+function designDraw(c,id,col){
+  c.clearRect(0,0,PW,PH);if(id==='none')return;
+  let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  const base=(f)=>{c.fillStyle=f;c.fillRect(0,0,PW,PH)};
+  if(id==='french'){base('#ffe6e0');c.fillStyle='#fff';c.beginPath();c.moveTo(0,0);c.lineTo(PW,0);c.lineTo(PW,PH*.26);c.quadraticCurveTo(PW/2,PH*.46,0,PH*.26);c.fill()}
+  else if(id==='ombre'){const g=c.createLinearGradient(0,0,0,PH);g.addColorStop(0,col);g.addColorStop(1,'#fff');base(g)}
+  else if(id==='dots'){base(col);c.fillStyle='rgba(255,255,255,.85)';for(let y=0;y<7;y++)for(let x=0;x<5;x++){c.beginPath();c.arc(48+x*84+(y%2)*40-20,50+y*80,16,0,7);c.fill()}}
+  else if(id==='hearts'){base(col);c.fillStyle='rgba(255,255,255,.9)';c.font='54px sans-serif';c.textAlign='center';c.textBaseline='middle';for(let y=0;y<6;y++)for(let x=0;x<4;x++)c.fillText('♥',60+x*100+(y%2)*50-25,60+y*96)}
+  else if(id==='stripe'){base(col);c.fillStyle='rgba(255,255,255,.75)';for(let k=-8;k<14;k++){c.save();c.translate(0,k*70);c.rotate(-.5);c.fillRect(-200,0,900,28);c.restore()}}
+  else if(id==='check'){base('#fff');c.fillStyle=col;for(let y=0;y<9;y++)for(let x=0;x<7;x++)if((x+y)%2===0)c.fillRect(x*60,y*60,60,60)}
+  else if(id==='stars'){base('#2b2f6b');c.fillStyle='#ffe066';c.textAlign='center';c.textBaseline='middle';for(let i=0;i<22;i++){c.font=(18+rnd()*34)+'px sans-serif';c.fillText(rnd()<.5?'★':'✦',rnd()*PW,rnd()*PH)}}
+  else if(id==='rainbow'){['#ff5e7e','#ff9a3c','#ffd23f','#7ed957','#4fc3f7','#b57bee'].forEach((cl,i)=>{c.fillStyle=cl;c.fillRect(0,i*PH/6,PW,PH/6+1)})}
+  else if(id==='glitter'){base(col);for(let i=0;i<90;i++){const a=rnd(),r=3+rnd()*7;c.fillStyle=a<.5?'rgba(255,255,255,.9)':a<.8?'rgba(255,240,160,.9)':'rgba(255,255,255,.5)';c.beginPath();c.arc(rnd()*PW,rnd()*PH,r,0,7);c.fill()}}
+}
+function star4(c,x,y,r){c.beginPath();for(let i=0;i<8;i++){const a=i*Math.PI/4,rr=i%2?r*.35:r;c.lineTo(x+Math.cos(a)*rr,y+Math.sin(a)*rr)}c.closePath();c.fill()}
+function nailEditRect(){
+  const tools=$('#nTools').getBoundingClientRect().height,top=64,usable=NH-tools-top-6;
+  const nh=Math.min(usable*.72,NW*.62/.79),nw=nh*.79,cx=NW/2,cy=top+usable*.46;
+  return {cx,cy,nw,nh,x:cx-nw/2,y:cy-nh/2};
 }
 function nailUI(){
-  $('#nColors').innerHTML=NCOL.map(c=>`<button class="sw ${NS.mode==='paint'&&NS.col===c?'on':''}" data-c="${c}" style="background:${c}" aria-label="색"></button>`).join('');
-  const fin=[['gloss','기본'],['glitter','✨반짝이'],['dots','⚪물방울'],['stripe','🦓줄무늬']];
-  $('#nOpts').innerHTML=fin.map(([k,t])=>`<button class="nb ${NS.mode==='paint'&&NS.fin===k?'on':''}" data-f="${k}">${t}</button>`).join('')
-   +NSTK.map(e=>`<button class="nb ${NS.mode==='stk'&&NS.stk===e?'on':''}" data-s="${e}">${e}</button>`).join('')
-   +`<button class="nb ${NS.mode==='erase'?'on':''}" data-e="1">🧽지우개</button><button class="nb" data-flip="1">🔄손</button><button class="nb" data-clear="1">🧼다 지우기</button><button class="nb p" data-done="1">완성 ✔</button>`;
+  const T=$('#nTools');T.style.display=NS.mode==='edit'?'flex':'none';pickUI();if(NS.mode!=='edit')return;
+  const tab=(k,t)=>`<button class="nb ${NS.tool===k?'on':''}" data-t="${k}">${t}</button>`;
+  const cols=()=>NCOL.map(c=>`<button class="sw ${NS.col===c&&NS.tool!=='erase'?'on':''}" data-c="${c}" style="background:${c}" aria-label="색"></button>`).join('');
+  const sizes=()=>[['0','작게'],['1','보통'],['2','크게']].map(([k,t])=>`<button class="nb ${NS.size==k?'on':''}" data-z="${k}">${t}</button>`).join('');
+  let a='',b='';
+  if(NS.tool==='brush'){a=cols();b=NBR.map(([k,t])=>`<button class="nb ${NS.br===k?'on':''}" data-b="${k}">${t}</button>`).join('')+sizes()}
+  else if(NS.tool==='stk'){a=NSTK.map(e=>`<button class="nb big-e ${NS.stk===e?'on':''}" data-s="${e}">${e}</button>`).join('');b=sizes()}
+  else if(NS.tool==='erase'){a=sizes();b=''}
+  else{a=cols();b=NDES.map(([k,t])=>`<button class="nb ${NS.des===k?'on':''}" data-d="${k}">${t}</button>`).join('')}
+  $('#nColors').innerHTML=tab('brush','🖌️ 브러시')+tab('stk','⭐ 스티커')+tab('erase','🧽 지우개')+tab('design','🎨 디자인');
+  $('#nOpts').innerHTML=`<div class="row">${a}</div>${b?`<div class="row">${b}</div>`:''}<div class="row"><button class="nb" data-back="1">← 손으로</button><button class="nb" data-clear="1">🧼 처음부터</button><button class="nb p" data-done="1">완성 ✔</button></div>`;
 }
 $('#nTools').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.c){NS.col=b.dataset.c;NS.mode='paint'}
-  else if(b.dataset.f){NS.fin=b.dataset.f;NS.mode='paint'}
-  else if(b.dataset.s){NS.stk=b.dataset.s;NS.mode='stk'}
-  else if(b.dataset.e){NS.mode='erase'}
-  else if(b.dataset.flip){NS.flip*=-1}
-  else if(b.dataset.clear){NS.nails.forEach(n=>{n.c=null;n.s=null})}
-  else if(b.dataset.done){nailFinish()}
+  if(b.dataset.t){NS.tool=b.dataset.t}
+  else if(b.dataset.c){NS.col=b.dataset.c;if(NS.tool==='design'&&NS.des!=='none')designDraw(NS.D.getContext('2d'),NS.des,NS.col)}
+  else if(b.dataset.b){NS.br=b.dataset.b}
+  else if(b.dataset.z){NS.size=+b.dataset.z}
+  else if(b.dataset.s){NS.stk=b.dataset.s}
+  else if(b.dataset.d){NS.des=b.dataset.d;designDraw(NS.D.getContext('2d'),NS.des,NS.col)}
+  else if(b.dataset.clear){NS.D.getContext('2d').clearRect(0,0,PW,PH);NS.P.getContext('2d').clearRect(0,0,PW,PH);NS.des='none'}
+  else if(b.dataset.back){NS.mode='hand';pickUI()}
+  else if(b.dataset.done){nailFinish();return}
   chime(true);nailUI();
 });
+function nailOpen(i){
+  NS.fi=i;NS.mode='edit';NS.D.getContext('2d').clearRect(0,0,PW,PH);NS.P.getContext('2d').clearRect(0,0,PW,PH);NS.des='none';NS.tool='brush';nailUI();
+}
+function nailCompose(c,x,y,w,h,withBase=true){
+  c.save();nailPath(c,x,y,w,h);c.clip();
+  c.fillStyle='#ffe9e2';c.fillRect(x,y,w,h);
+  c.drawImage(NS.D,x,y,w,h);c.drawImage(NS.P,x,y,w,h);
+  c.fillStyle='rgba(255,255,255,.5)';c.beginPath();c.ellipse(x+w*.28,y+h*.3,w*.07,h*.2,0,0,7);c.fill();
+  c.restore();
+  nailPath(c,x,y,w,h);c.lineWidth=Math.max(1.5,w*.012);c.strokeStyle='rgba(190,120,100,.22)';c.stroke();
+}
 function nailFinish(){
-  for(let i=0;i<40;i++)NS.fx.push({x:NW/2+(Math.random()-.5)*NW*.5,y:NH*.3+(Math.random()-.5)*NH*.3,vx:(Math.random()-.5)*6,vy:-Math.random()*6-2,t:0,e:['✨','⭐','💖','🌸'][i%4]});
-  setTimeout(()=>{if(S.screen==='nail')$('#nDone').classList.add('on');againNail()},900);
+  const oc=mkc(240,304),c=oc.getContext('2d');nailCompose(c,6,6,228,292);
+  NS.hand[NS.fi]=oc.toDataURL('image/png');NSETS[NS.key]=NS.hand;try{localStorage.setItem('nailsSet',JSON.stringify(NSETS))}catch(e){}
+  nailImgs();NS.mode='hand';nailUI();pickUI();
+  for(let i=0;i<40;i++)NS.fx.push({x:NW/2+(Math.random()-.5)*NW*.6,y:NH*.35+(Math.random()-.5)*NH*.3,vx:(Math.random()-.5)*6,vy:-Math.random()*6-2,t:0,e:['✨','⭐','💖','🌸'][i%4]});
+  chime(true);
+  setTimeout(()=>{if(S.screen==='nail'){const all=NS.hand.every(Boolean);$('#nDone .t').textContent=all?'🎉 손 완성!':'💅 예쁘다!';$('#nReset').style.display=all?'':'none';$('#nDone').classList.add('on');againNail()}},900);
 }
 function againNail(){const b=$('#nAgain');const ok=tickets>=1;b.disabled=!ok;b.textContent=ok?'또 하기 (⭐1)':'별이 없어요 (글자를 쓰면 생겨요)'}
 $('#nAgain').onclick=()=>{if(tickets<1){againNail();return}startGame('nail')};
 $('#nNew').onclick=()=>homeReset();
 $('#nMore').onclick=()=>$('#nDone').classList.remove('on');
+$('#nOther').onclick=()=>{$('#nDone').classList.remove('on');NS.mode='pick';pickUI();nailUI()};
+$('#nReset').onclick=()=>{NS.hand=[null,null,null,null,null];NSETS[NS.key]=NS.hand;localStorage.setItem('nailsSet',JSON.stringify(NSETS));nailImgs();$('#nDone').classList.remove('on')};
+/* 손·발 모양: 손가락/발가락의 (밑 중심, 방향 각도, 길이, 너비) 로 정의 → 화면 좌표와 손톱 위치를 함께 계산 */
+/* ===== 실제 손·발 3D 렌더링 이미지 + 손톱별 클릭/칠하기 영역 =====
+   이미지(img/) 위에 손톱 위치를 비율로 저장 → 화면 크기가 바뀌어도 항상 일치 */
+const NPH={"hand":{"iw":634,"ih":1000,"nails":[[0.9437,0.4612,0.0946,0.1261,0.1745],[0.671,0.1063,0.0867,0.1129,0.1745],[0.449,0.0448,0.0867,0.1103,0.0873],[0.2652,0.1318,0.0867,0.1103,0.1222],[0.0863,0.3279,0.0788,0.0998,0.2094]]},"foot":{"iw":528,"ih":1000,"nails":[[0.2176,0.0865,0.1939,0.1853,0.0],[0.4611,0.0842,0.1336,0.0991,-0.0873],[0.6055,0.1354,0.1207,0.0905,-0.1745],[0.7347,0.198,0.1077,0.0862,-0.2618],[0.864,0.2821,0.0905,0.0754,-0.2618]]}};
+const NIMG={hand:new Image(),foot:new Image()};NIMG.hand.src='img/hand_L.png';NIMG.foot.src='img/foot_R.png';
 function nailGeom(){
-  // 손 모양 좌표(손가락 한 줄 너비=1): 위쪽 도구 막대를 뺀 영역 가운데에 놓음
-  const tools=$('#nTools').getBoundingClientRect().height,top=70,usable=NH-tools-top-8,u=Math.min(NW/8.2,usable/8.4);
-  const ox=NW/2-.9*u*NS.flip,oy=top+(usable-8.1*u)/2+3.7*u,m=NS.flip;
-  const fingers=[[-2.2,-2.6],[-1.1,-3.3],[0,-3.6],[1.1,-3.2]];
-  const nails=[{x:3.46,y:.83,r:.75,w:.88,h:1.2},...[...fingers].reverse().map(([x,t])=>({x,y:t+.8,r:0,w:.86,h:1.2}))];
-  return {u,ox,oy,m,fingers,nails:nails.map(n=>({x:ox+n.x*m*u,y:oy+n.y*u,r:n.r*m,w:n.w*u,h:n.h*u}))};
+  const foot=NS.key[0]==='f',mir=foot?NS.key[1]==='L':NS.key[1]==='R',D=NPH[foot?'foot':'hand'];
+  const top=92,usable=NH-top-14,sc=Math.min(NW*.96/D.iw,usable/D.ih),w=D.iw*sc,h=D.ih*sc,x0=(NW-w)/2,y0=top+(usable-h)/2,K=foot?1.04:1.0;
+  const nails=D.nails.map(([cx,cy,nw,nl,rot])=>({x:mir?x0+(1-cx)*w:x0+cx*w,y:y0+cy*h,r:mir?-rot:rot,w:nw*w*K,h:nl*w*K}));
+  const fing=nails.map(n=>({ax:n.x,ay:n.y,bx:n.x,by:n.y,r:Math.max(n.w,n.h)*.75}));
+  return {foot,mir,x0,y0,w,h,nails,fing,img:NIMG[foot?'foot':'hand']};
 }
-function rr(c,x,y,w,h,r){c.beginPath();c.roundRect(x,y,w,h,r)}
 function nailDraw(now){
-  const c=nx,g=nailGeom();NS.geo=g.nails;c.clearRect(0,0,NW,NH);
-  // 손
-  c.save();c.translate(g.ox,g.oy);c.scale(g.m*g.u,g.u);
-  const skin='#ffd9c2',edge='#f0b595';c.fillStyle=skin;c.strokeStyle=edge;c.lineWidth=.06;
-  rr(c,-1.6,2.9,2.6,1.7,.3);c.fill();c.stroke();
-  g.fingers.forEach(([x,t])=>{rr(c,x-.5,t,1,-t+.7,.5);c.fill();c.stroke()});
-  c.save();c.translate(2,2.4);c.rotate(.75);rr(c,-.55,-2.8,1.1,3.2,.55);c.fill();c.stroke();c.restore();
-  rr(c,-2.7,-.1,4.8,3.5,.9);c.fill();c.stroke();
-  // 손가락 이음 선 가리기
-  c.fillStyle=skin;rr(c,-2.65,-.05,4.7,3.4,.85);c.fill();
+  const c=nx;c.clearRect(0,0,NW,NH);
+  if(NS.mode==='edit'){nailEditDraw(c,now)}else if(NS.mode==='hand'){nailHandDraw(c,now)}
+  NS.fx=NS.fx.filter(p=>p.t<1);NS.fx.forEach(p=>{p.t+=.02;p.x+=p.vx;p.y+=p.vy;p.vy+=.15;c.globalAlpha=Math.max(0,1-p.t);c.font='30px serif';c.textAlign='center';c.fillText(p.e,p.x,p.y)});c.globalAlpha=1;
+}
+function nailGloss(c,w,h){   // 손톱·발톱 곡면 광택
+  c.save();nailPath(c,-w/2,-h/2,w,h);c.clip();
+  const eg=c.createLinearGradient(-w/2,0,w/2,0);eg.addColorStop(0,'rgba(80,25,40,.26)');eg.addColorStop(.28,'rgba(80,25,40,0)');eg.addColorStop(.72,'rgba(255,255,255,0)');eg.addColorStop(1,'rgba(80,25,40,.3)');c.fillStyle=eg;c.fillRect(-w,-h,w*2,h*2);
+  const vg=c.createLinearGradient(0,-h/2,0,h/2);vg.addColorStop(0,'rgba(255,255,255,.2)');vg.addColorStop(.5,'rgba(255,255,255,0)');vg.addColorStop(1,'rgba(80,25,40,.2)');c.fillStyle=vg;c.fillRect(-w,-h,w*2,h*2);
+  const sg=c.createLinearGradient(0,-h*.42,0,h*.2);sg.addColorStop(0,'rgba(255,255,255,0)');sg.addColorStop(.4,'rgba(255,255,255,.85)');sg.addColorStop(1,'rgba(255,255,255,0)');
+  c.fillStyle=sg;c.beginPath();c.ellipse(-w*.2,-h*.1,w*.075,h*.3,.04,0,7);c.fill();
+  c.fillStyle='rgba(255,255,255,.7)';c.beginPath();c.arc(w*.22,-h*.3,w*.035,0,7);c.fill();
   c.restore();
-  // 손톱
+  nailPath(c,-w/2,-h/2,w,h);c.lineWidth=1.2;c.strokeStyle='rgba(120,55,50,.14)';c.stroke();
+}
+function nailHandDraw(c,now){
+  const g=nailGeom();NS.geo=g.nails;NS.fing=g.fing;
+  if(g.img.complete&&g.img.naturalWidth){c.save();if(g.mir){c.translate(g.x0+g.w/2,0);c.scale(-1,1);c.translate(-(g.x0+g.w/2),0)}c.imageSmoothingQuality='high';c.drawImage(g.img,g.x0,g.y0,g.w,g.h);c.restore()}
   g.nails.forEach((n,i)=>{
-    const d=NS.nails[i];c.save();c.translate(n.x,n.y);c.rotate(n.r);
-    const w=n.w,h=n.h;c.beginPath();c.roundRect(-w/2,-h/2,w,h,[w*.5,w*.5,w*.2,w*.2]);
-    c.fillStyle=d.c||'#ffe9e2';c.fill();c.lineWidth=Math.max(2,w*.05);c.strokeStyle=d.c?'rgba(0,0,0,.18)':'#f0b595';c.stroke();
-    c.clip();
-    if(d.c){
-      if(d.f==='stripe'){c.fillStyle='rgba(255,255,255,.55)';for(let k=-3;k<4;k++){c.fillRect(-w/2,k*h*.28-h*.07,w,h*.14)}}
-      if(d.f==='dots'){c.fillStyle='rgba(255,255,255,.8)';[[-.2,-.25],[.2,-.1],[-.05,.1],[.22,.3],[-.22,.32]].forEach(([a,b])=>{c.beginPath();c.arc(a*w,b*h,w*.07,0,7);c.fill()})}
-      if(d.f==='glitter'){for(let k=0;k<16;k++){const a=((i*13+k*7.3)%10)/10-.5,b=((i*5+k*3.7)%10)/10-.5,tw=.5+.5*Math.sin(now/260+k*1.7+i);c.fillStyle=`rgba(255,255,255,${.25+.75*tw})`;c.beginPath();c.arc(a*w*.9,b*h*.9,w*(.03+.04*tw),0,7);c.fill()}}
-      c.fillStyle='rgba(255,255,255,.5)';c.beginPath();c.ellipse(-w*.15,-h*.22,w*.12,h*.22,0,0,7);c.fill();
-    }
+    c.save();c.translate(n.x,n.y);c.rotate(n.r);
+    const img=NS.himg[i];
+    if(img&&img.complete&&img.naturalWidth){c.save();nailPath(c,-n.w/2,-n.h/2,n.w,n.h);c.clip();c.drawImage(img,-n.w/2-n.w*.03,-n.h/2-n.h*.03,n.w*1.06,n.h*1.06);c.restore();nailGloss(c,n.w,n.h)}
+    else{const k=.5+.5*Math.sin(now/350+i);c.save();nailPath(c,-n.w/2,-n.h/2,n.w,n.h);c.clip();c.fillStyle=`rgba(255,110,170,${.08+.22*k})`;c.fillRect(-n.w,-n.h,n.w*2,n.h*2);c.restore()}
     c.restore();
-    if(d.s){c.save();c.translate(n.x,n.y);c.font=`${n.w*.62}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText(d.s,0,n.h*.04);c.restore()}
   });
-  // 반짝 효과
-  NS.fx=NS.fx.filter(p=>p.t<1);NS.fx.forEach(p=>{p.t+=.02;p.x+=p.vx;p.y+=p.vy;p.vy+=.15;c.globalAlpha=Math.max(0,1-p.t);c.font='28px serif';c.fillText(p.e,p.x,p.y)});c.globalAlpha=1;
+  c.fillStyle='#4a4458';c.font=`800 ${Math.min(40,NW*.06)}px -apple-system,sans-serif`;c.textAlign='center';c.textBaseline='middle';
+  const nm={hL:'왼손',hR:'오른손',fL:'왼발',fR:'오른발'}[NS.key];
+  c.fillText(NS.hand.every(Boolean)?`${nm} 다 예뻐졌어요!`:(g.foot?'꾸밀 발가락을 골라봐!':'꾸밀 손가락을 골라봐!'),NW/2,62);
+}
+function nailEditDraw(c,now){
+  const r=nailEditRect();NS.nr=r;
+  // 손가락 끝(피부)
+  const sg=c.createLinearGradient(0,r.cy-r.nh*.6,0,r.cy+r.nh*1.6);sg.addColorStop(0,'#ffe6d3');sg.addColorStop(1,'#ffcdb1');c.fillStyle=sg;c.strokeStyle='#eaae8f';c.lineWidth=3;c.beginPath();c.roundRect(r.cx-r.nw*.68,r.cy-r.nh*.58,r.nw*1.36,r.nh*2.2,[r.nw*.68,r.nw*.68,0,0]);c.fill();c.stroke();
+  nailCompose(c,r.x,r.y,r.nw,r.nh);
+  // 큐티클
+  c.fillStyle='#ffd9c2';c.beginPath();c.ellipse(r.cx,r.y+r.nh+2,r.nw*.52,r.nh*.07,0,Math.PI,0,true);c.fill();
+  c.strokeStyle='#f0b595';c.lineWidth=2;c.beginPath();c.ellipse(r.cx,r.y+r.nh+2,r.nw*.52,r.nh*.07,0,Math.PI,0,true);c.stroke();
 }
 function nailHit(x,y){
-  for(let i=0;i<NS.geo.length;i++){const n=NS.geo[i],dx=x-n.x,dy=y-n.y,cs=Math.cos(-n.r),sn=Math.sin(-n.r),lx=dx*cs-dy*sn,ly=dx*sn+dy*cs;
-    if(Math.abs(lx)<n.w*.75&&Math.abs(ly)<n.h*.7)return i}
+  for(let i=0;i<NS.geo.length;i++){const n=NS.geo[i],dx=x-n.x,dy=y-n.y,cs=Math.cos(-n.r),sn=Math.sin(-n.r),lx=dx*cs-dy*sn,ly=dx*sn+dy*cs;if(Math.abs(lx)<n.w*.95&&Math.abs(ly)<n.h*.8)return i}
+  for(let i=0;i<NS.fing.length;i++){const f=NS.fing[i],vx=f.bx-f.ax,vy=f.by-f.ay,l=vx*vx+vy*vy||1;let t=((x-f.ax)*vx+(y-f.ay)*vy)/l;t=Math.max(0,Math.min(1,t));if(Math.hypot(x-(f.ax+vx*t),y-(f.ay+vy*t))<f.r)return i}
   return -1;
 }
-function nailApply(i,burst){
-  if(i<0)return;const d=NS.nails[i];
-  if(NS.mode==='paint'){d.c=NS.col;d.f=NS.fin}else if(NS.mode==='stk'){if(!d.c){d.c=NS.col}d.s=NS.stk}else{d.c=null;d.s=null}
-  if(burst){const n=NS.geo[i];for(let k=0;k<8;k++)NS.fx.push({x:n.x,y:n.y,vx:(Math.random()-.5)*5,vy:-Math.random()*4-1,t:.4,e:'✨'});chime(true)}
+function nailXY(e){const rc=NC.getBoundingClientRect(),x=e.clientX-rc.left,y=e.clientY-rc.top,r=NS.nr;return{x,y,px:(x-r.x)*PW/r.nw,py:(y-r.y)*PH/r.nh}}
+const SZB=[16,30,52],SZS=[80,130,200];
+function nailPaintTo(p){
+  const c=NS.P.getContext('2d'),bs=SZB[NS.size],q=NS.lp||p;
+  c.lineCap='round';c.lineJoin='round';
+  if(NS.tool==='erase'){c.globalCompositeOperation='destination-out';c.lineWidth=bs*1.5;c.beginPath();c.moveTo(q.px,q.py);c.lineTo(p.px,p.py);c.stroke();c.globalCompositeOperation='source-over';return}
+  let col=NS.col;
+  if(NS.br==='rain'){NS.hue=(NS.hue+Math.hypot(p.px-q.px,p.py-q.py)*.8)%360;col=`hsl(${NS.hue},90%,60%)`}
+  if(NS.br==='spray'){c.fillStyle=col;c.globalAlpha=.55;for(let i=0;i<14;i++){const a=Math.random()*6.28,d=Math.random()*bs*1.1;c.beginPath();c.arc(p.px+Math.cos(a)*d,p.py+Math.sin(a)*d,2+Math.random()*3,0,7);c.fill()}c.globalAlpha=1;return}
+  c.strokeStyle=col;c.lineWidth=bs;c.beginPath();c.moveTo(q.px,q.py);c.lineTo(p.px,p.py);c.stroke();
+  if(NS.br==='glit'){for(let i=0;i<2;i++){c.fillStyle=Math.random()<.6?'#fff':'#fff3a0';star4(c,p.px+(Math.random()-.5)*bs*1.6,p.py+(Math.random()-.5)*bs*1.6,bs*(.18+Math.random()*.22))}}
 }
-NC.addEventListener('pointerdown',e=>{e.preventDefault();const r=NC.getBoundingClientRect(),i=nailHit(e.clientX-r.left,e.clientY-r.top);NS.down=true;NS.last=i;nailApply(i,true)});
-NC.addEventListener('pointermove',e=>{if(!NS.down||NS.mode==='stk')return;const r=NC.getBoundingClientRect(),i=nailHit(e.clientX-r.left,e.clientY-r.top);if(i>=0&&i!==NS.last){NS.last=i;nailApply(i,true)}});
-['pointerup','pointercancel'].forEach(t=>NC.addEventListener(t,()=>{NS.down=false;NS.last=-1}));
+NC.addEventListener('pointerdown',e=>{
+  e.preventDefault();NS.down=true;
+  if(NS.mode==='hand'){const rc=NC.getBoundingClientRect(),i=nailHit(e.clientX-rc.left,e.clientY-rc.top);if(i>=0){chime(true);nailOpen(i)}NS.down=false;return}
+  const p=nailXY(e);NS.lp=null;
+  if(NS.tool==='stk'){const c=NS.P.getContext('2d');c.font=`${SZS[NS.size]}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText(NS.stk,p.px,p.py);chime(true);NS.down=false;return}
+  if(NS.tool==='design'){NS.down=false;return}
+  nailPaintTo(p);NS.lp=p;
+});
+NC.addEventListener('pointermove',e=>{if(!NS.down||NS.mode!=='edit'||NS.tool==='stk'||NS.tool==='design')return;const p=nailXY(e);nailPaintTo(p);NS.lp=p});
+['pointerup','pointercancel'].forEach(t=>NC.addEventListener(t,()=>{NS.down=false;NS.lp=null}));
 new ResizeObserver(()=>{if(S.screen==='nail')nailFit()}).observe(NC);
 new ResizeObserver(()=>{if(S.screen==='game')gfit()}).observe(gc);
 function heart(c,x,y,r,on){c.save();c.translate(x,y);c.fillStyle=on?'#ff5e7e':'rgba(120,90,60,.18)';c.beginPath();c.moveTo(0,r*.9);c.bezierCurveTo(-r*1.6,-r*.1,-r*.7,-r*1.2,0,-r*.4);c.bezierCurveTo(r*.7,-r*1.2,r*1.6,-r*.1,0,r*.9);c.fill();c.restore()}
