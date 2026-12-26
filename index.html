@@ -1253,7 +1253,7 @@ function heart(c,x,y,r,on){c.save();c.translate(x,y);c.fillStyle=on?'#ff5e7e':'r
 function gdraw(now){
   const c=gx,W=GW,H=GH;if(!W)return;
   const dt=Math.min(.05,(now-GM.last)/1000);GM.last=now;
-  const ux=Math.min(W*.17,H*.11),uy=ux*.62,base=H*.58;
+  const ux=Math.min(W*.17,H*.11),uy=ux*.4,base=H*.6;   // 계단 한 칸의 높이 (납작하게)
   if(!GM.over){GM.sp=Math.min(.85,.2+GM.lvl*.05+GM.score*.004);GM.tl-=dt*GM.sp;if(GM.tl<=0)gmiss()}
   if(GM.shake>0)GM.shake=Math.max(0,GM.shake-dt*3);if(GM.flash>0)GM.flash=Math.max(0,GM.flash-dt*2.5);
   if(GM.mood&&now>GM.moodT)GM.mood=0;
@@ -1270,7 +1270,7 @@ function gdraw(now){
   const lo=Math.max(0,Math.floor(GM.cy)-4),hi=GM.p+Math.ceil(base/uy)+3;
   for(let i=hi;i>=lo;i--){
     if(i>=GM.xs.length)continue;
-    const x=X(i),y=Y(i),w=ux*1.5,h=uy*.5,d=uy*.7,pal=['#ffb3c1','#ffd6a5','#fdffb6','#caffbf','#9bf6ff','#bdb2ff'][i%6],pd=['#f48fa4','#f2b87a','#e2e58a','#9fe395','#6fd9e6','#9a8cf0'][i%6];
+    const x=X(i),y=Y(i),w=ux*1.5,h=uy*.42,d=uy*.5,pal=['#ffb3c1','#ffd6a5','#fdffb6','#caffbf','#9bf6ff','#bdb2ff'][i%6],pd=['#f48fa4','#f2b87a','#e2e58a','#9fe395','#6fd9e6','#9a8cf0'][i%6];
     c.fillStyle=pd;c.beginPath();c.roundRect(x-w/2,y,w,h+d,uy*.2);c.fill();
     c.fillStyle=pal;c.beginPath();c.roundRect(x-w/2,y-h*.35,w,h,uy*.2);c.fill();
     c.fillStyle='rgba(255,255,255,.45)';c.beginPath();c.roundRect(x-w/2+w*.08,y-h*.28,w*.5,h*.2,h*.1);c.fill();
