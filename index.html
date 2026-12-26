@@ -143,6 +143,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #cropZoom{width:min(80vw,420px);margin-top:10px}
 #tick{display:flex;gap:6px;align-items:center;margin:2px 0 10px;font-size:clamp(18px,2.6vw,24px);color:#6a5f55}
 #tick i{font-style:normal;font-size:1.5em;filter:grayscale(1);opacity:.35}#tick i.on{filter:none;opacity:1}
+#gAgain:disabled{background:rgba(255,255,255,.7);color:#a89d90;box-shadow:none}
 #gameBtn:disabled{background:rgba(255,255,255,.7);color:#a89d90;box-shadow:none}
 #modal .box{background:#fff;border-radius:24px;padding:28px;width:min(90vw,520px);text-align:center}
 #modal input{font-size:40px;width:100%;padding:12px;border:3px solid #ddd;border-radius:14px;text-align:center;-webkit-user-select:text;user-select:text}
@@ -1238,12 +1239,13 @@ function gend(){
   $('#gScore').textContent=`${GM.score}계단!`;
   $('#gEarn').textContent=`성장 게이지 +${GM.score}`;
   $('#gBest').textContent=`내 최고 기록 ${best}계단`;
-  chickInfo('o');if(grew){$('#oUp').style.display='block';$('#oUp').textContent=grew}gbtn();setTimeout(()=>$('#gOver').classList.add('on'),1100);
+  chickInfo('o');if(grew){$('#oUp').style.display='block';$('#oUp').textContent=grew}gbtn();againUI();setTimeout(()=>$('#gOver').classList.add('on'),1100);
 }
 $('#gClimb').addEventListener('pointerdown',e=>{e.preventDefault();gpress(false)});
 $('#gTurn').addEventListener('pointerdown',e=>{e.preventDefault();gpress(true)});
 addEventListener('keydown',e=>{if(S.screen!=='game')return;if(e.key==='ArrowUp'||e.key==='z')gpress(false);if(e.key==='ArrowDown'||e.key==='x')gpress(true)});
-$('#gAgain').onclick=gameStart;
+function againUI(){const b=$('#gAgain');if(!b)return;const ok=tickets>=3;b.disabled=!ok;b.textContent=ok?'또 하기 (⭐3)':'별이 모자라요 (⭐'+tickets+'/3)'}
+$('#gAgain').onclick=()=>{if(tickets<3){againUI();return}tickets-=3;localStorage.setItem('tickets',tickets);tickUI();gameStart()};
 $('#gNew').onclick=()=>homeReset();
 $('#gameBtn').onclick=()=>{if(tickets<3)return;tickets-=3;localStorage.setItem('tickets',tickets);tickUI();go('game');gameStart()};
 new ResizeObserver(()=>{if(S.screen==='game')gfit()}).observe(gc);
